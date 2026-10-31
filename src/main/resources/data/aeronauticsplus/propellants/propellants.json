@@ -1,0 +1,42 @@
+{
+  "kerosene_lox": {
+    "fluidId": "fuel",
+    "amountMb": 5000.0,
+    "densityKgPerM3": 800.0,
+    "oxidizerRatio": 2.3,
+    "ispVac": 350.0,
+    "ispSea": 320.0
+  },
+  "ethanol_lox": {
+    "fluidId": "ethanol",
+    "amountMb": 5000.0,
+    "densityKgPerM3": 789.0,
+    "oxidizerRatio": 2.1,
+    "ispVac": 310.0,
+    "ispSea": 290.0
+  },
+  "hydrogen_lox": {
+    "fluidId": "hydrogen",
+    "amountMb": 5000.0,
+    "densityKgPerM3": 0.08,
+    "oxidizerRatio": 8.0,
+    "ispVac": 450.0,
+    "ispSea": 380.0
+  },
+  "n2o4_udMH": {
+    "fluidId": "nitroxide",
+    "amountMb": 5000.0,
+    "densityKgPerM3": 1430.0,
+    "oxidizerRatio": 2.0,
+    "ispVac": 320.0,
+    "ispSea": 300.0
+  },
+  "generic_fuel": {
+    "fluidId": "fuel",
+    "amountMb": 5000.0,
+    "densityKgPerM3": 1.0,
+    "oxidizerRatio": 2.0,
+    "ispVac": 250.0,
+    "ispSea": 220.0
+  }
+}

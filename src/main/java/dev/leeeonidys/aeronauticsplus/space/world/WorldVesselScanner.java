@@ -1,6 +1,7 @@
 package dev.leeeonidys.aeronauticsplus.space.world;
 
 import dev.leeeonidys.aeronauticsplus.content.rocket.VesselPartBlock;
+import dev.leeeonidys.aeronauticsplus.compat.ChemModTanks;
 import dev.leeeonidys.aeronauticsplus.space.compile.BlockFace;
 import dev.leeeonidys.aeronauticsplus.space.compile.GridPos;
 import dev.leeeonidys.aeronauticsplus.space.compile.VesselBlockCompiler;
@@ -42,6 +43,18 @@ public final class WorldVesselScanner {
             }
             BlockState state = level.getBlockState(current);
             if (!(state.getBlock() instanceof VesselPartBlock part)) {
+                // Also check for ChemMod tank blocks in the 2-block margin
+                List<BlockPos> tankPoses = ChemModTanks.scanTankColumn(level, current);
+                for (BlockPos tankPos : tankPoses) {
+                    if (!visited.contains(tankPos)) {
+                        // Add as occupant with null spec (will be filled when ChemMod APIs available)
+                        occupants.add(new VesselBlockOccupant(
+                                new GridPos(tankPos.getX(), tankPos.getY(), tankPos.getZ()),
+                                null,
+                                null));
+                        visited.add(tankPos);
+                    }
+                }
                 continue;
             }
             Direction facing = state.getValue(VesselPartBlock.FACING);
