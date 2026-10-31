@@ -496,7 +496,7 @@ public final class VesselDynamics {
                 if (speed > 1.0) {
                     double density = atmosphere.densityAt(orbit);
                     double q = 0.5 * density * speed * speed;
-                    double cl = state.activeStage().wingLiftCoefficient(0.0, 0.0);
+                    double cl = state.activeStage().wingLiftCoefficient(q, 0.0, 0.0);
                     if (Math.abs(cl) > 1.0e-6 && q > 0.0) {
                         double liftArea = state.activeStage().wingAreaM2();
                         double liftMag = q * cl * liftArea;

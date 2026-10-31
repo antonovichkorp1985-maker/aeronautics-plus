@@ -198,8 +198,11 @@ public record StageState(
         return (int) wingCells.stream().filter(w -> w.role() == MassElement.Role.WING_SPAR).count();
     }
 
-    public double wingLiftCoefficient(double aoaRadians, double elevonDeflectionRad) {
+    public double wingLiftCoefficient(double dynamicPressurePa, double aoaRadians, double elevonDeflectionRad) {
         if (wingCells.isEmpty()) {
+            return 0.0;
+        }
+        if (dynamicPressurePa > Aerodynamics.MAX_Q_PASCALS) {
             return 0.0;
         }
         double ar = aspectRatio();

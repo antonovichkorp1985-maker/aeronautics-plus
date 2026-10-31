@@ -9,6 +9,7 @@ import dev.leeeonidys.aeronauticsplus.content.propeller.PropellerSpec;
 import dev.leeeonidys.aeronauticsplus.content.propeller.PrototypePropellerBlock;
 import dev.leeeonidys.aeronauticsplus.content.propeller.PrototypePropellerBlockEntity;
 import dev.leeeonidys.aeronauticsplus.content.rotor.HelicopterRotorBlock;
+import dev.leeeonidys.aeronauticsplus.content.rotor.RotorBladeBlock;
 import dev.leeeonidys.aeronauticsplus.content.rocket.SeatEntity;
 import dev.leeeonidys.aeronauticsplus.content.rocket.VesselPartBlock;
 import dev.leeeonidys.aeronauticsplus.content.space.CryoCapsuleBlock;
@@ -281,6 +282,17 @@ public final class AeronauticsPlus {
                     AeronauticsPlus::createHelicopterRotorBE,
                     HELICOPTER_ROTOR.get()).build(null));
 
+    // Э4: 1m rotor blade — attaches to fuselage, converts shaft power into atmospheric thrust
+    public static final DeferredBlock<RotorBladeBlock> ROTOR_BLADE =
+            BLOCKS.register("rotor_blade", () -> new RotorBladeBlock(
+                    BlockBehaviour.Properties.of()
+                            .mapColor(MapColor.METAL)
+                            .strength(2.0f, 6.0f)
+                            .noOcclusion()));
+
+    public static final DeferredItem<BlockItem> ROTOR_BLADE_ITEM =
+            ITEMS.registerSimpleBlockItem(ROTOR_BLADE);
+
     private static SimpleKineticBlockEntity createHelicopterRotorBE(
             BlockPos pos,
             BlockState state
@@ -291,6 +303,42 @@ public final class AeronauticsPlus {
     private static AircraftPropellerBlockEntity createAircraftPropellerBE(BlockPos pos, BlockState state) {
         return new AircraftPropellerBlockEntity(AIRCRAFT_PROPELLER_BE.get(), pos, state);
     }
+
+    /** Модульные компоненты ЖРД: тягу выдаёт только связка турбонасос+камера+сопло. */
+    public static final DeferredBlock<VesselPartBlock> TURBO_PUMP =
+            registerVesselPart(VesselPartCatalog.TURBO_PUMP, MapColor.METAL);
+    public static final DeferredItem<BlockItem> TURBO_PUMP_ITEM =
+            ITEMS.registerSimpleBlockItem(TURBO_PUMP);
+    public static final DeferredBlock<VesselPartBlock> COMBUSTION_CHAMBER =
+            registerVesselPart(VesselPartCatalog.COMBUSTION_CHAMBER, MapColor.METAL);
+    public static final DeferredItem<BlockItem> COMBUSTION_CHAMBER_ITEM =
+            ITEMS.registerSimpleBlockItem(COMBUSTION_CHAMBER);
+    public static final DeferredBlock<VesselPartBlock> ENGINE_NOZZLE_SEA =
+            registerVesselPart(VesselPartCatalog.ENGINE_NOZZLE_SEA, MapColor.METAL);
+    public static final DeferredItem<BlockItem> ENGINE_NOZZLE_SEA_ITEM =
+            ITEMS.registerSimpleBlockItem(ENGINE_NOZZLE_SEA);
+    public static final DeferredBlock<VesselPartBlock> ENGINE_NOZZLE_VACUUM =
+            registerVesselPart(VesselPartCatalog.ENGINE_NOZZLE_VACUUM, MapColor.METAL);
+    public static final DeferredItem<BlockItem> ENGINE_NOZZLE_VACUUM_ITEM =
+            ITEMS.registerSimpleBlockItem(ENGINE_NOZZLE_VACUUM);
+    public static final DeferredBlock<VesselPartBlock> GIMBAL_MOUNT =
+            registerVesselPart(VesselPartCatalog.GIMBAL_MOUNT, MapColor.METAL);
+    public static final DeferredItem<BlockItem> GIMBAL_MOUNT_ITEM =
+            ITEMS.registerSimpleBlockItem(GIMBAL_MOUNT);
+    /** 1 м обтекательная панель и конус обтекателя. */
+    public static final DeferredBlock<VesselPartBlock> FAIRING_PANEL =
+            registerVesselPart(VesselPartCatalog.FAIRING_PANEL, MapColor.SNOW);
+    public static final DeferredItem<BlockItem> FAIRING_PANEL_ITEM =
+            ITEMS.registerSimpleBlockItem(FAIRING_PANEL);
+    public static final DeferredBlock<VesselPartBlock> FAIRING_CONE =
+            registerVesselPart(VesselPartCatalog.FAIRING_CONE, MapColor.SNOW);
+    public static final DeferredItem<BlockItem> FAIRING_CONE_ITEM =
+            ITEMS.registerSimpleBlockItem(FAIRING_CONE);
+    /** Зажим на стартовом столе: удерживает ракету до T/W > 1. */
+    public static final DeferredBlock<VesselPartBlock> HOLD_DOWN_CLAMP =
+            registerVesselPart(VesselPartCatalog.HOLD_DOWN_CLAMP, MapColor.STONE);
+    public static final DeferredItem<BlockItem> HOLD_DOWN_CLAMP_ITEM =
+            ITEMS.registerSimpleBlockItem(HOLD_DOWN_CLAMP);
 
     /** Create-train fixture. Hull and tanks come from ChemMod. */
     public static final DeferredBlock<VesselPartBlock> ROCKET_MOUNT =
@@ -414,7 +462,13 @@ public final class AeronauticsPlus {
                         AIRCRAFT_PROPELLERS.forEach(entry -> output.accept(entry.item().get()));
                         output.accept(ROCKET_MOUNT_ITEM.get());
                         output.accept(LAUNCH_PAD_ITEM.get());
+                        output.accept(HOLD_DOWN_CLAMP_ITEM.get());
                         output.accept(ROCKET_ENGINE_ITEM.get());
+                        output.accept(TURBO_PUMP_ITEM.get());
+                        output.accept(COMBUSTION_CHAMBER_ITEM.get());
+                        output.accept(ENGINE_NOZZLE_SEA_ITEM.get());
+                        output.accept(ENGINE_NOZZLE_VACUUM_ITEM.get());
+                        output.accept(GIMBAL_MOUNT_ITEM.get());
                         output.accept(STAGE_SEPARATOR_ITEM.get());
                         output.accept(LANDING_LEGS_ITEM.get());
                         output.accept(WING_ROOT_ITEM.get());
@@ -423,6 +477,8 @@ public final class AeronauticsPlus {
                         output.accept(WING_ELEVON_ITEM.get());
                         output.accept(WING_SPAR_ITEM.get());
                         output.accept(ROCKET_FAIRING_ITEM.get());
+                        output.accept(FAIRING_PANEL_ITEM.get());
+                        output.accept(FAIRING_CONE_ITEM.get());
                         output.accept(RCS_THRUSTER_ITEM.get());
                         output.accept(DOCKING_PORT_ITEM.get());
                         output.accept(ROCKET_CONTROLLER_ITEM.get());
@@ -430,6 +486,8 @@ public final class AeronauticsPlus {
                         output.accept(MARS_REGOLITH_ITEM.get());
                         output.accept(CRYO_CAPSULE_ITEM.get());
                         output.accept(ASTEROID_ROCK_ITEM.get());
+                        output.accept(HELICOPTER_ROTOR_ITEM.get());
+                        output.accept(ROTOR_BLADE_ITEM.get());
                     })
                     .build());
 

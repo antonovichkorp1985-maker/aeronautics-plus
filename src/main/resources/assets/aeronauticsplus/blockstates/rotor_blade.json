@@ -1,0 +1,28 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "aeronauticsplus:block/rotor_blade",
+      "y": 0
+    },
+    "facing=south": {
+      "model": "aeronauticsplus:block/rotor_blade",
+      "y": 180
+    },
+    "facing=east": {
+      "model": "aeronauticsplus:block/rotor_blade",
+      "y": 90
+    },
+    "facing=west": {
+      "model": "aeronauticsplus:block/rotor_blade",
+      "y": 270
+    },
+    "facing=up": {
+      "model": "aeronauticsplus:block/rotor_blade",
+      "x": 90
+    },
+    "facing=down": {
+      "model": "aeronauticsplus:block/rotor_blade",
+      "x": -90
+    }
+  }
+}

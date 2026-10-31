@@ -198,7 +198,56 @@ public final class VesselBlockCompiler {
         }
         List<VesselConnection> connections = new ArrayList<>(buildConnections(byPos));
         attachIntegralFeed(components, connections);
+        Map<String, Set<VesselPartKind>> kindsByStage = kindsByStage(grid.occupants(), stageByPos);
+        stripIncompleteBundleThrust(components, kindsByStage);
         return new VesselBlueprint(components, connections, radialSideStages(grid.occupants(), stageByPos));
+    }
+
+    /**
+     * Strip thrust from engines in stages that lack a complete
+     * turbopump + combustion_chamber + nozzle bundle. A stage must have
+     * at least one TURBO_PUMP, one COMBUSTION_CHAMBER, and one nozzle
+     * (ENGINE_NOZZLE_SEA or ENGINE_NOZZLE_VACUUM) for its engines to produce thrust.
+     */
+    private static void stripIncompleteBundleThrust(
+            List<VesselComponent> components, Map<String, Set<VesselPartKind>> kindsByStage) {
+        for (int i = 0; i < components.size(); i++) {
+            VesselComponent component = components.get(i);
+            if (component.kind() != VesselComponent.ComponentKind.ENGINE
+                    && component.kind() != VesselComponent.ComponentKind.RCS) {
+                continue;
+            }
+            String stageId = component.stageId();
+            Set<VesselPartKind> kinds = kindsByStage.get(stageId);
+            if (kinds == null || !bundleComplete(kinds)) {
+                components.set(i, stripEngineThrust(component));
+            }
+        }
+    }
+
+    private static boolean bundleComplete(Set<VesselPartKind> kinds) {
+        return kinds.contains(VesselPartKind.TURBO_PUMP)
+                && kinds.contains(VesselPartKind.COMBUSTION_CHAMBER)
+                && (kinds.contains(VesselPartKind.ENGINE_NOZZLE_SEA)
+                        || kinds.contains(VesselPartKind.ENGINE_NOZZLE_VACUUM));
+    }
+
+    private static VesselComponent stripEngineThrust(VesselComponent component) {
+        EngineState engine = component.engine();
+        EngineState stripped = engine.withThrustNewtons(0.0);
+        return new VesselComponent(
+                component.id(), component.stageId(), component.kind(), component.structuralMassKg(),
+                component.tank(), stripped, component.localPositionMeters(), component.occupancy());
+    }
+
+    private static Map<String, Set<VesselPartKind>> kindsByStage(
+            List<VesselBlockOccupant> occupants, Map<GridPos, String> stageByPos) {
+        Map<String, Set<VesselPartKind>> out = new HashMap<>();
+        for (VesselBlockOccupant occupant : occupants) {
+            String stageId = stageByPos.get(occupant.pos());
+            out.computeIfAbsent(stageId, ignored -> new HashSet<>()).add(occupant.spec().kind());
+        }
+        return out;
     }
 
     /**
@@ -481,8 +530,6 @@ public final class VesselBlockCompiler {
                     EngineState.defaultSeaLevelIsp(spec.fuelId(), spec.specificImpulseSeconds())));
             case GIMBAL_MOUNT -> VesselComponent.structure(
                     id, stageId, VesselComponent.ComponentKind.GIMBAL, spec.massKg(), position);
-            default -> VesselComponent.structure(
-                    id, stageId, VesselComponent.ComponentKind.STRUCTURE, spec.massKg(), position);
             case ENGINE -> VesselComponent.engine(id, stageId, new EngineState(
                     id, spec.fuelId(), spec.oxidizerId(), spec.massKg(), spec.thrustNewtons(),
                     spec.specificImpulseSeconds(), spec.mixtureRatio(), 1.0, 8.0, true, position,
@@ -493,6 +540,8 @@ public final class VesselBlockCompiler {
                     spec.specificImpulseSeconds(), spec.mixtureRatio(), 1.0, 0.0, true, position,
                     occupant.facing().opposite().vector(), true,
                     EngineState.defaultSeaLevelIsp(spec.fuelId(), spec.specificImpulseSeconds())));
+            case HOLD_DOWN_CLAMP -> VesselComponent.structure(
+                    id, stageId, VesselComponent.ComponentKind.STRUCTURE, spec.massKg(), position);
         };
     }
 }

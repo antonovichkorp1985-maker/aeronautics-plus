@@ -125,7 +125,8 @@ public final class OrbitMapScreen extends Screen {
         String localBody = focusedBodyId != null ? focusedBodyId
                 : selected != null ? selected.bodyId() : OrbitMapView.frame(tracks).bodyId();
         OrbitMapView.Frame frame = new OrbitMapView.Frame(localBody, OrbitMapView.handoffVisible(localBody));
-        int cx = width / 2;
+        int pad = leftPanelOpen ? 150 : 0;
+        int cx = width / 2 + pad / 2;
         int cy = height / 2 + 8;
         int radius = Math.max(40, Math.min(width, height) / 2 - 20);
         int[] disk = diskColors(frame.bodyId());

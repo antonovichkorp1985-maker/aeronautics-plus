@@ -175,6 +175,13 @@ public record EngineState(
                 rcs, seaLevelSpecificImpulseSeconds);
     }
 
+    public EngineState withThrustNewtons(double nextThrustNewtons) {
+        return new EngineState(
+                id, fuelId, oxidizerId, dryMassKg, nextThrustNewtons, specificImpulseSeconds,
+                mixtureRatio, throttle, gimbalDegrees, enabled, localPositionMeters, thrustAxis,
+                rcs, seaLevelSpecificImpulseSeconds);
+    }
+
     /**
      * Deflect the nozzle toward {@code bodyDesired}, clamped to {@code gimbalDegrees}.
      * Merlin / RS-25 class is ~8–15°. Zero gimbal is a fixed nozzle.

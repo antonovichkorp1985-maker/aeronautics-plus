@@ -15,6 +15,8 @@ public final class Aerodynamics {
      */
     public static final double FAIRING_MIN_ALTITUDE_METERS = 50_000.0;
     public static final double FAIRING_MAX_DYNAMIC_PRESSURE_PASCALS = 250.0;
+    /** Maximum dynamic pressure before root wing stalls (Pa). */
+    public static final double MAX_Q_PASCALS = 100_000.0;
 
     /** Wing section chord (1 m cell). */
     public static final double WING_CHORD_METERS = 1.0;
