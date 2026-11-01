@@ -2,6 +2,7 @@ package dev.leeeonidys.aeronauticsplus.space.compile;
 
 import dev.leeeonidys.aeronauticsplus.space.core.EngineState;
 import dev.leeeonidys.aeronauticsplus.space.core.PropellantIds;
+import dev.leeeonidys.aeronauticsplus.compat.PropellantSource;
 import dev.leeeonidys.aeronauticsplus.space.core.PropellantState;
 import dev.leeeonidys.aeronauticsplus.space.core.TankState;
 import dev.leeeonidys.aeronauticsplus.space.core.Vector3d;
@@ -512,34 +513,34 @@ public final class VesselBlockCompiler {
                     id, spec.fuelId(), spec.oxidizerId(), spec.massKg(), spec.thrustNewtons(),
                     spec.specificImpulseSeconds(), spec.mixtureRatio(), 1.0, 8.0, true, position,
                     occupant.facing().opposite().vector(), false,
-                    EngineState.defaultSeaLevelIsp(spec.fuelId(), spec.specificImpulseSeconds())));
+                    PropellantSource.forFluid(spec.fuelId()).ispSea));
             case COMBUSTION_CHAMBER -> VesselComponent.engine(id, stageId, new EngineState(
                     id, spec.fuelId(), spec.oxidizerId(), spec.massKg(), spec.thrustNewtons(),
                     spec.specificImpulseSeconds(), spec.mixtureRatio(), 1.0, 8.0, true, position,
                     occupant.facing().opposite().vector(), false,
-                    EngineState.defaultSeaLevelIsp(spec.fuelId(), spec.specificImpulseSeconds())));
+                    PropellantSource.forFluid(spec.fuelId()).ispSea));
             case ENGINE_NOZZLE_SEA -> VesselComponent.engine(id, stageId, new EngineState(
                     id, spec.fuelId(), spec.oxidizerId(), spec.massKg(), spec.thrustNewtons(),
                     spec.specificImpulseSeconds(), spec.mixtureRatio(), 1.0, 8.0, true, position,
                     occupant.facing().opposite().vector(), false,
-                    EngineState.defaultSeaLevelIsp(spec.fuelId(), spec.specificImpulseSeconds())));
+                    PropellantSource.forFluid(spec.fuelId()).ispSea));
             case ENGINE_NOZZLE_VACUUM -> VesselComponent.engine(id, stageId, new EngineState(
                     id, spec.fuelId(), spec.oxidizerId(), spec.massKg(), spec.thrustNewtons(),
                     spec.specificImpulseSeconds(), spec.mixtureRatio(), 1.0, 8.0, true, position,
                     occupant.facing().opposite().vector(), false,
-                    EngineState.defaultSeaLevelIsp(spec.fuelId(), spec.specificImpulseSeconds())));
+                    PropellantSource.forFluid(spec.fuelId()).ispSea));
             case GIMBAL_MOUNT -> VesselComponent.structure(
                     id, stageId, VesselComponent.ComponentKind.GIMBAL, spec.massKg(), position);
             case ENGINE -> VesselComponent.engine(id, stageId, new EngineState(
                     id, spec.fuelId(), spec.oxidizerId(), spec.massKg(), spec.thrustNewtons(),
                     spec.specificImpulseSeconds(), spec.mixtureRatio(), 1.0, 8.0, true, position,
                     occupant.facing().opposite().vector(), false,
-                    EngineState.defaultSeaLevelIsp(spec.fuelId(), spec.specificImpulseSeconds())));
+                    PropellantSource.forFluid(spec.fuelId()).ispSea));
             case RCS -> VesselComponent.rcs(id, stageId, new EngineState(
                     id, spec.fuelId(), spec.oxidizerId(), spec.massKg(), spec.thrustNewtons(),
                     spec.specificImpulseSeconds(), spec.mixtureRatio(), 1.0, 0.0, true, position,
                     occupant.facing().opposite().vector(), true,
-                    EngineState.defaultSeaLevelIsp(spec.fuelId(), spec.specificImpulseSeconds())));
+                    PropellantSource.forFluid(spec.fuelId()).ispSea));
             case HOLD_DOWN_CLAMP -> VesselComponent.structure(
                     id, stageId, VesselComponent.ComponentKind.STRUCTURE, spec.massKg(), position);
         };

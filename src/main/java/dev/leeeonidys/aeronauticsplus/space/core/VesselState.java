@@ -221,7 +221,13 @@ public record VesselState(
             throw new IllegalStateException("Cannot separate the final active stage");
         }
         List<StageState> remaining = List.copyOf(stages.subList(activeStageIndex + 1, stages.size()));
-        return new VesselState(id, orbit, remaining, 0, attitude, angularVelocityBody);
+        double totalMass = totalMassKg();
+        double continuingMass = 0.0;
+        for (int i = activeStageIndex + 1; i < stages.size(); i++) continuingMass += stages.get(i).totalMassKg();
+        double boosterMass = activeStage().totalMassKg();
+        double velocityScale = totalMass > 0 ? totalMass / Math.max(continuingMass, 1.0e-9) : 1.0;
+        Vector3d newVelocity = angularVelocityBody.multiply(velocityScale);
+        return new VesselState(id, orbit, remaining, 0, attitude, newVelocity);
     }
 
     /** The live stage as its own vessel, still on the same trajectory. */
@@ -229,6 +235,10 @@ public record VesselState(
         StageState spent = activeStage();
         StageState booster = new StageState(
                 spent.id(), spent.structure(), spent.tanks(), spent.engines(), false);
-        return new VesselState(id + "-booster", orbit, List.of(booster), 0, attitude, angularVelocityBody);
+        double totalMass = totalMassKg();
+        double boosterOnlyMass = spent.totalMassKg();
+        double velocityScale = totalMass > 0 ? boosterOnlyMass / Math.max(totalMass - boosterOnlyMass, 1.0e-9) : 1.0;
+        Vector3d boosterVelocity = angularVelocityBody.multiply(velocityScale);
+        return new VesselState(id + "-booster", orbit, List.of(booster), 0, attitude, boosterVelocity);
     }
 }

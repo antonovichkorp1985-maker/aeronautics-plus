@@ -88,16 +88,63 @@ public final class Aerodynamics {
     }
 
     /**
-     * Sutton–Graves cold-wall heat index (Rn = 1 m), W/m².
-     * ChemMod still owns ablation and suit damage.
+     * Sutton–Graves stagnation-point heat flux (W/m²) with per-part nose radius.
+     * Formula: q_dot = k * sqrt(rho / R_n) * V^3, k = 1.83e-4 (SI).
+     * ChemMod still owns ablation and suit damage; this is the structural heat index.
+     *
+     * @param densityKgPerM3 ambient density (kg/m³)
+     * @param speedMetersPerSecond vehicle velocity relative to atmosphere (m/s)
+     * @param noseRadiusMeters per-part characteristic nose radius (m), from part geometry
      */
-    public static double stagnationWattsPerSquareMetre(double densityKgPerM3, double speedMetersPerSecond) {
+    public static double stagnationWattsPerSquareMetre(
+            double densityKgPerM3, double speedMetersPerSecond, double noseRadiusMeters) {
         if (densityKgPerM3 < 0.0 || !Double.isFinite(densityKgPerM3)
-                || speedMetersPerSecond < 0.0 || !Double.isFinite(speedMetersPerSecond)) {
+                || speedMetersPerSecond < 0.0 || !Double.isFinite(speedMetersPerSecond)
+                || !(noseRadiusMeters > 0.0) || !Double.isFinite(noseRadiusMeters)) {
             throw new IllegalArgumentException("Heat inputs must be finite and non-negative");
         }
-        return 1.83e-4 * Math.sqrt(densityKgPerM3)
+        return 1.83e-4 * Math.sqrt(densityKgPerM3 / noseRadiusMeters)
                 * speedMetersPerSecond * speedMetersPerSecond * speedMetersPerSecond;
+    }
+
+    /**
+     * Accumulate entry heat load over one timestep and classify thermal state.
+     *
+     * @param previousHeatLoadMJ     heat already accumulated (MJ)
+     * @param heatFluxWPerM2         current heat flux (W/m²)
+     * @param areaM2                 part exposed area (m²)
+     * @param timestepSeconds        timestep (s)
+     * @param materialLimitMJPerM2   material heat limit (MJ/m²)
+     * @return result with accumulated load (MJ/m²), wear fraction [0,1], and destroyed flag
+     */
+    public static EntryHeatResult accumulateEntryHeat(
+            double previousHeatLoadMJ, double heatFluxWPerM2, double areaM2,
+            double timestepSeconds, double materialLimitMJPerM2) {
+        if (previousHeatLoadMJ < 0.0 || !Double.isFinite(previousHeatLoadMJ)) {
+            throw new IllegalArgumentException("Previous heat load must be finite and non-negative");
+        }
+        if (heatFluxWPerM2 < 0.0 || !Double.isFinite(heatFluxWPerM2)) {
+            throw new IllegalArgumentException("Heat flux must be finite and non-negative");
+        }
+        if (!(areaM2 > 0.0) || !Double.isFinite(areaM2)) {
+            throw new IllegalArgumentException("Area must be finite and positive");
+        }
+        if (!(timestepSeconds > 0.0) || !Double.isFinite(timestepSeconds)) {
+            throw new IllegalArgumentException("Timestep must be finite and positive");
+        }
+        if (!(materialLimitMJPerM2 > 0.0) || !Double.isFinite(materialLimitMJPerM2)) {
+            throw new IllegalArgumentException("Material limit must be finite and positive");
+        }
+        double energyJ = heatFluxWPerM2 * areaM2 * timestepSeconds;
+        double energyMJ = energyJ / 1_000_000.0;
+        double accumulatedMJ = previousHeatLoadMJ + energyMJ;
+        double wearFraction = Math.max(0.0, Math.min(1.0, accumulatedMJ / materialLimitMJPerM2));
+        boolean destroyed = wearFraction >= 1.0;
+        return new EntryHeatResult(accumulatedMJ, wearFraction, destroyed);
+    }
+
+    /** Result of entry heat accumulation. */
+    public record EntryHeatResult(double accumulatedMJ, double wearFraction, boolean destroyed) {
     }
 
     /**

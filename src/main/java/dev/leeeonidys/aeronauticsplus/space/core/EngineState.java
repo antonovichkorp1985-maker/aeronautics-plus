@@ -1,11 +1,17 @@
 package dev.leeeonidys.aeronauticsplus.space.core;
 
+import dev.leeeonidys.aeronauticsplus.compat.PropellantSource;
+
+import java.util.Optional;
+
 /**
  * Logical engine with a stage-local position and installed thrust axis.
  * {@code mixtureRatio}, thrust and Isp are declared stand-ins until ChemMod can
  * say what is in the tank. AP does not solve chamber gas. ChemMod remains the
  * chemistry source. {@code specificImpulseSeconds} is vacuum; sea-level Isp is
  * lower because ambient pressure sits on the nozzle exit (Merlin ~282/311 s).
+ * Isp values are now resolved from the PropellantSource registry (data-driven
+ * from propellants.json), with Optional fallback to generic_fuel when absent.
  */
 public record EngineState(
         String id,
@@ -119,6 +125,25 @@ public record EngineState(
     public double specificImpulseSecondsAt(double ambientPascals) {
         return PropulsionMath.ispAtPressure(
                 specificImpulseSeconds, seaLevelSpecificImpulseSeconds, ambientPascals);
+    }
+
+    /**
+     * Resolve sea-level Isp from the PropellantSource registry, using the engine's
+     * fuel/oxidizer identifiers. Falls back to generic_fuel when ChemMod is absent.
+     */
+    public static double seaLevelIspFromPropellantSource(String fuelId, String oxidizerId, double vacuumIspSeconds) {
+        PropellantSource ps = PropellantSource.forFluid(fuelId);
+        double mixtureRatio = ps.mixtureRatio();
+        double ispSea = ispSeaFromMixtureRatio(vacuumIspSeconds, mixtureRatio, ps.oxidizerRatio);
+        return ispSea;
+    }
+
+    /** Sea-level Isp correction from mixture ratio (richer = lower Isp at sea level). */
+    private static double ispSeaFromMixtureRatio(double ispVac, double actualRatio, double tunedRatio) {
+        if (tunedRatio <= 0.0) return ispVac;
+        double ratioFactor = tunedRatio / actualRatio;
+        // Empirical: Isp scales inversely with sqrt(ratio) for fixed O/F tuning
+        return ispVac / Math.sqrt(Math.max(ratioFactor, 1.0e-12));
     }
 
     /** Constant throat mass flow: thrust scales with Isp(p) / Isp_vac. */
