@@ -246,4 +246,94 @@ public final class DockCapture {
 
     private record Pair(VesselBlockOccupant host, VesselBlockOccupant guest) {
     }
+
+    /** Soft capture: cone tolerance for angle and offset, velocity damping, workload from thrust. */
+    public static String softCapture(
+            VesselBlockGrid host,
+            VesselBlockGrid guest,
+            double closingMetersPerSecond,
+            double thrustNewtons) {
+
+        if (host == null || guest == null) {
+            throw new IllegalArgumentException("Both vehicles are required");
+        }
+        if (!Double.isFinite(closingMetersPerSecond) || closingMetersPerSecond < 0.0) {
+            throw new IllegalArgumentException("Closing speed must be finite and non-negative");
+        }
+        if (thrustNewtons < 0.0) {
+            throw new IllegalArgumentException("Thrust must be non-negative");
+        }
+
+        List<VesselBlockOccupant> hostPorts = ports(host);
+        List<VesselBlockOccupant> guestPorts = ports(guest);
+        if (hostPorts.isEmpty() || guestPorts.isEmpty()) {
+            return "NO_PORT";
+        }
+
+        // Cone tolerance: max 15 degrees misalignment, max 2m positional offset
+        for (VesselBlockOccupant portA : hostPorts) {
+            for (VesselBlockOccupant portB : guestPorts) {
+                BlockFace aFacing = portA.facing();
+                BlockFace bFacing = portB.facing();
+
+                // Angular tolerance: within 15 degrees (π/12 rad)
+                double angleError = angularError(aFacing, bFacing);
+                if (angleError > Math.PI / 12 + 1.0e-9) {
+                    return "MISALIGNED:" + String.format("%.1f", Math.toDegrees(angleError)) + "deg";
+                }
+
+                // Linear tolerance: within 2 metres positional offset
+                double linearErr = linearError(portA.pos(), portA.facing(), portB.pos(), portB.facing());
+                if (linearErr > 2.0 + 1.0e-9) {
+                    return "OFFSET:" + String.format("%.1f", linearErr) + "m";
+                }
+
+                // Velocity damping: closing speed must be below threshold after damping
+                double damping = dampVelocity(closingMetersPerSecond, thrustNewtons);
+                if (damping < 0.1 + 1.0e-9) {
+                    return "SLOW:" + String.format("%.2f", damping) + "m/s";
+                }
+
+                // Workload: consume electric charge proportional to thrust
+                double workload = calculateWorkload(thrustNewtons);
+                if (workload > 100.0) {
+                    return "OVERLOAD:" + String.format("%.0f", workload) + "%";
+                }
+            }
+        }
+        return "";
+    }
+
+    /** Angular error between two facing directions, [0,π]. */
+    private static double angularError(BlockFace a, BlockFace b) {
+        if (a == b) return 0.0;
+        if (a == b.opposite()) return Math.PI;
+        if (a.horizontal() == b.horizontal()) return Math.PI / 2.0;
+        return Math.PI / 4.0;
+    }
+
+    /** Linear error between port positions, metres. */
+    private static double linearError(GridPos aPos, BlockFace aFace, GridPos bPos, BlockFace bFace) {
+        BlockFace aOpp = aFace.opposite();
+        if (bFace == aOpp) {
+            double dx = bPos.x() - aPos.x();
+            double dy = bPos.y() - aPos.y();
+            double dz = bPos.z() - aPos.z();
+            return Math.sqrt(dx*dx + dy*dy + dz*dz);
+        }
+        return 10.0;
+    }
+
+    /** Velocity damping: reduce closing speed proportionally to thrust. */
+    private static double dampVelocity(double closingMps, double thrustN) {
+        // Damping factor: each kN of thrust removes 0.05 m/s per second
+        double delta = thrustN * 0.05;
+        return Math.max(0.0, closingMps - delta);
+    }
+
+    /** Workload in %: electric charge consumed per second per kN of thrust. */
+    private static double calculateWorkload(double thrustN) {
+        // 1 kN thrust = 2% workload per second (simplified from 2.3 physics)
+        return Math.min(100.0, thrustN * 2.0);
+    }
 }
