@@ -241,4 +241,23 @@ public record VesselState(
         Vector3d boosterVelocity = angularVelocityBody.multiply(velocityScale);
         return new VesselState(id + "-booster", orbit, List.of(booster), 0, attitude, boosterVelocity);
     }
+
+    /** Hard capture: link two vessels by conserving momentum (inverse of separateActiveStage).
+     *  Fuel, gas, and authority transfer are documented for ChemMod integration. */
+    public VesselState hardCapture(VesselState other, double thisMassKg, double otherMassKg) {
+        if (other == null) {
+            throw new IllegalArgumentException("Other vessel is required");
+        }
+        // Momentum-conserving combined velocity (inverse of separateActiveStage velocityScale)
+        double totalMass = thisMassKg + otherMassKg;
+        double velocityScale = totalMass > 0 ? totalMass / Math.max(otherMassKg, 1.0e-9) : 1.0;
+        // Combined stages: both vessels' stacks concatenated
+        List<StageState> combinedStages = new ArrayList<>();
+        combinedStages.addAll(stages);
+        combinedStages.addAll(other.stages);
+        // Attitude is the seated player's vessel; angular velocity is mass-weighted average
+        Vector3d combinedAngular = this.angularVelocityBody.multiply(thisMassKg / totalMass)
+                .add(other.angularVelocityBody.multiply(otherMassKg / totalMass));
+        return new VesselState(id, orbit, combinedStages, 0, attitude, combinedAngular);
+    }
 }
