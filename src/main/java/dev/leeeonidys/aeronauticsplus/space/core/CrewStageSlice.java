@@ -57,6 +57,43 @@ public final class CrewStageSlice {
         return co2Fraction(bodyId, altitudeMeters) * pressurePascals(altitudeMeters);
     }
 
+    /** O2 consumption per person per hour, kg. NASA standard ~0.84 kg/day. */
+    public static final double O2_CONSUMPTION_KG_PER_PERSON_HOUR = 0.035;
+
+    /** CO2 production per person per hour, kg. NASA standard ~1.0 kg/day. */
+    public static final double CO2_PRODUCTION_KG_PER_PERSON_HOUR = 0.042;
+
+    /** H2O production per person per hour, kg (respiration + perspiration). */
+    public static final double H2O_PRODUCTION_KG_PER_PERSON_HOUR = 0.058;
+
+    /** Energy cost of CO2 -> O2 regeneration, Wh per kg O2 produced. */
+    public static final double REGENERATION_ENERGY_WH_PER_KG_O2 = 500.0;
+
+    /** Mass ratio: kg O2 produced per kg CO2 processed (Sabatier + electrolysis). */
+    public static final double REGENERATION_O2_FROM_CO2_RATIO = 0.73;
+
+    /** Result of CO2-to-O2 regeneration attempt. */
+    public record RegenerationResult(double o2ProducedKg, double energyConsumedWh) {
+    }
+
+    /** Regenerate O2 from CO2 using available energy. Returns O2 produced and energy consumed. */
+    public static RegenerationResult regenerateO2FromCo2(double co2Kg, double availableEnergyWh) {
+        if (co2Kg <= 0.0 || availableEnergyWh <= 0.0) {
+            return new RegenerationResult(0.0, 0.0);
+        }
+        double maxO2FromCo2 = co2Kg * REGENERATION_O2_FROM_CO2_RATIO;
+        double energyLimitedO2 = availableEnergyWh / REGENERATION_ENERGY_WH_PER_KG_O2;
+        double o2Produced = Math.min(maxO2FromCo2, energyLimitedO2);
+        double energyConsumed = o2Produced * REGENERATION_ENERGY_WH_PER_KG_O2;
+        return new RegenerationResult(o2Produced, energyConsumed);
+    }
+
+    /** Net O2 change per hour for crewCount with regeneratedO2Kg added. Positive = surplus. */
+    public static double netO2ChangeKgPerHour(int crewCount, double regeneratedO2Kg) {
+        double consumed = crewCount * O2_CONSUMPTION_KG_PER_PERSON_HOUR;
+        return regeneratedO2Kg - consumed;
+    }
+
     public static Result execute() {
         FlightLoop flown = FlightLoop.sit(twoStageOnPad()).liftoff();
         double live = flown.vessel().activeStage().propellantMassKg();
