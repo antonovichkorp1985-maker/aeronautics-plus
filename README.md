@@ -156,7 +156,7 @@ GitHub Actions собирает jar автоматически на каждый
 `python3 scripts/validate_science_docs.py`. После изменения структуры или источников
 справочников выполнить `python3 scripts/update_science_docs_navigation.py`, затем validator.
 Исходные триангулированные OBJ-модели и 32×32-текстуры винтов воспроизводимо генерируются командой `python3 scripts/generate_propeller_models.py`; сторонние ассеты не используются.
-
 ## Лицензии
-- Код — MIT.
+
+- Код — Apache-2.0. См. `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`.
 - Текстуры/модели/звуки — свои собственные. Ассеты Create Aeronautics и Valkyrien Warium — All Rights Reserved: не копируются и не воспроизводятся.

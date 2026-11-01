@@ -1,6 +1,6 @@
 modLoader="javafml"
 loaderVersion="[4,)"
-license="MIT"
+license="Apache-2.0"
 
 [[mods]]
 modId="aeronauticsplus"
@@ -9,7 +9,7 @@ displayName="Aeronautics Plus"
 logoFile="icon.png"
 authors="LEEEONIDys"
 description='''Авиа-комплектующие для Create Aeronautics: авиационные пропеллеры, несущие/рулевые винты, крылья, рули, закрылки и интеграционные крепления под сторонние силовые установки.
-Aircraft parts addon for Create Aeronautics. Create Propulsion: Simulated / More Propulsion already provide generic jet engines, so this addon focuses on aircraft parts and compatibility instead of duplicating them. Code: MIT. Assets: our own (no CA/VW assets reused).'''
+Aircraft parts addon for Create Aeronautics. Create Propulsion: Simulated / More Propulsion already provide generic jet engines, so this addon focuses on aircraft parts and compatibility instead of duplicating them. Code: Apache-2.0. Assets: our own (no CA/VW assets reused).'''
 
 [[dependencies.aeronauticsplus]]
     modId="neoforge"
