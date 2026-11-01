@@ -126,5 +126,29 @@ public final class ChemModIntegration {
             cache.put(bodyId, new CacheEntry(geometricAltitudeMeters, density, composition));
             return density;
         }
+
+        @Override
+        public AmbientComposition composition(String bodyId, double geometricAltitudeMeters) {
+            CacheEntry entry = cache.get(bodyId);
+            if (entry != null && Math.abs(entry.altitudeMeters - geometricAltitudeMeters) < 1.0
+                    && entry.composition.isPresent()) {
+                return entry.composition.get();
+            }
+            try {
+                Class<?> gasFieldClass = Class.forName(GAS_FIELD_API);
+                Object gasField = gasFieldClass.getMethod("getField", String.class)
+                        .invoke(null, bodyId);
+                Object comp = gasFieldClass.getMethod("composition", String.class)
+                        .invoke(gasField, bodyId);
+                if (comp instanceof AmbientComposition ambient) {
+                    cache.put(bodyId, new CacheEntry(geometricAltitudeMeters, densityKgPerM3(bodyId, geometricAltitudeMeters),
+                            Optional.of(ambient)));
+                    return ambient;
+                }
+            } catch (Throwable ignored) {
+                // fall through to default
+            }
+            return AmbientComposition.earthSeaLevel();
+        }
     }
 }
