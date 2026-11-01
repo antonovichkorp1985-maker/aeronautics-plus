@@ -246,6 +246,40 @@ public record EngineState(
         return Math.acos(dot);
     }
 
+    /** Deflect nozzle in pitch and yaw toward bodyDesired, clamped to gimbalDegrees.
+     *  Two-plane: first pitch toward desired, then yaw around pitch axis.
+     */
+    public EngineState gimbalToward(Vector3d bodyDesired, Vector3d upVector) {
+        Vector3d pitched = gimballedAxisToward(bodyDesired);
+        Vector3d pitchAxis = pitched.cross(upVector).cross(pitched).normalized();
+        Vector3d yawed = gimballedAxisToward(pitched);
+        return withThrustAxis(yawed);
+    }
+
+    /** Angle between the current thrust axis and the desired direction, in radians. */
+    public double gimbalAngleTo(Vector3d desired) {
+        return angleFrom(desired.normalized());
+    }
+
+    /** Torque moment from gimbal offset relative to centre of mass, in N·m. */
+    public double gimbalTorqueNewtonMeters(Vector3d coeMeters) {
+        double offset = gimbalDegrees / 90.0 * 0.5;
+        Vector3d offsetVec = thrustAxis.cross(coeMeters).normalized().multiply(offset);
+        return activeThrustNewtons() * offsetVec.magnitude();
+    }
+
+    /** Effective Isp reduction from gimbal deflection, as fraction of vacuum Isp. */
+    public double gimbalIspPenaltyFraction() {
+        double angleRad = Math.toRadians(gimbalDegrees);
+        return 1.0 - 0.02 * Math.sin(angleRad);
+    }
+
+    /** Thrust loss fraction from gimbal deflection, as fraction of max thrust. */
+    public double gimbalThrustPenaltyFraction() {
+        double angleRad = Math.toRadians(gimbalDegrees);
+        return 0.01 * angleRad * angleRad;
+    }
+
     private static void requireName(String value, String label) {
         if (value == null || value.isBlank()) {
             throw new IllegalArgumentException(label + " id must not be blank");
