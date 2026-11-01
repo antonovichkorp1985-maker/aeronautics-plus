@@ -2,6 +2,7 @@ package dev.leeeonidys.aeronauticsplus.content.rocket;
 
 import com.mojang.serialization.MapCodec;
 import dev.leeeonidys.aeronauticsplus.AeronauticsPlus;
+import dev.leeeonidys.aeronauticsplus.client.BuildDiagnosticsScreen;
 import dev.leeeonidys.aeronauticsplus.compat.TfcLatitude;
 import dev.leeeonidys.aeronauticsplus.space.compile.TrainMount;
 import dev.leeeonidys.aeronauticsplus.space.compile.VesselBlockCompiler;
@@ -18,6 +19,7 @@ import dev.leeeonidys.aeronauticsplus.space.world.StationPocket;
 import dev.leeeonidys.aeronauticsplus.space.world.VesselEntity;
 import dev.leeeonidys.aeronauticsplus.space.world.VesselLaunch;
 import dev.leeeonidys.aeronauticsplus.space.world.WorldVesselScanner;
+import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
@@ -140,6 +142,9 @@ public final class VesselPartBlock extends Block {
     public InteractionResult useWithoutItem(
             BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
         if (level.isClientSide) {
+            if (spec.kind() == VesselPartKind.CONTROLLER && player instanceof net.minecraft.client.player.LocalPlayer) {
+                Minecraft.getInstance().setScreen(new BuildDiagnosticsScreen(pos, level));
+            }
             return InteractionResult.SUCCESS;
         }
         if (spec.kind() == VesselPartKind.CONTROLLER) {
