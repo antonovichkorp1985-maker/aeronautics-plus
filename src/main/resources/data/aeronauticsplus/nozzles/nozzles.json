@@ -1,26 +1,26 @@
 {
   "nozzle_sea": {
-    "exitAreaRatio": 8.0,
-    "ispVacSeconds": 311.0,
-    "ispSeaSeconds": 282.0,
+    "exitAreaRatio": 10.0,
+    "ispVacSeconds": 350.0,
+    "ispSeaSeconds": 320.0,
     "thrustVacNewtons": 845000.0,
     "thrustSeaNewtons": 845000.0,
     "minThrottleFraction": 0.4,
     "gimbalLimitDegrees": 15.0
   },
   "nozzle_vacuum": {
-    "exitAreaRatio": 40.0,
-    "ispVacSeconds": 465.0,
-    "ispSeaSeconds": 381.0,
-    "thrustVacNewtons": 1390000.0,
-    "thrustSeaNewtons": 1390000.0,
+    "exitAreaRatio": 60.0,
+    "ispVacSeconds": 360.0,
+    "ispSeaSeconds": 330.0,
+    "thrustVacNewtons": 845000.0,
+    "thrustSeaNewtons": 845000.0,
     "minThrottleFraction": 0.4,
     "gimbalLimitDegrees": 15.0
   },
   "nozzle_upper_stage": {
-    "exitAreaRatio": 120.0,
-    "ispVacSeconds": 380.0,
-    "ispSeaSeconds": 295.0,
+    "exitAreaRatio": 150.0,
+    "ispVacSeconds": 365.0,
+    "ispSeaSeconds": 335.0,
     "thrustVacNewtons": 250000.0,
     "thrustSeaNewtons": 250000.0,
     "minThrottleFraction": 0.5,
