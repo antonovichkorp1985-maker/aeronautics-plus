@@ -94,6 +94,71 @@ public final class CrewStageSlice {
         return regeneratedO2Kg - consumed;
     }
 
+    /** Crew life-support status. */
+    private static final class CrewStatus {
+        enum Level { WARNING, UNCONSCIOUS, DEAD }
+        final Level level;
+        CrewStatus(Level level) { this.level = level; }
+    }
+
+    private static CrewStatus crew = new CrewStatus(CrewStatus.Level.WARNING);
+
+    private static int deathCount = 0;
+
+    /** Transition crew to WARNING state (life support advisory). */
+    public static void giveWarning() {
+        crew = new CrewStatus(CrewStatus.Level.WARNING);
+    }
+
+    /** Transition crew to UNCONSCIOUS state (oxygen deprivation). */
+    public static void loseConsciousness() {
+        crew = new CrewStatus(CrewStatus.Level.UNCONSCIOUS);
+    }
+
+    /** Transition crew to DEAD state. Increments death count. */
+    public static void killCrewMember() {
+        crew = new CrewStatus(CrewStatus.Level.DEAD);
+        deathCount++;
+    }
+
+    /** Check if crew is alive. */
+    public static boolean isAlive() {
+        return crew.level != CrewStatus.Level.DEAD;
+    }
+
+    /** Check if crew is unconscious. */
+    public static boolean isUnconscious() {
+        return crew.level == CrewStatus.Level.UNCONSCIOUS;
+    }
+
+    /** Check if crew has received a warning. */
+    public static boolean hasWarning() {
+        return crew.level == CrewStatus.Level.WARNING;
+    }
+
+    /** Recover crew from WARNING or UNCONSCIOUS when O2 supplied. Returns true if state improved. */
+    public static boolean giveOxygen() {
+        if (crew.level == CrewStatus.Level.DEAD) return false;
+        if (crew.level == CrewStatus.Level.UNCONSCIOUS) {
+            crew = new CrewStatus(CrewStatus.Level.WARNING);
+            return true;
+        }
+        // Already WARNING or alive with good O2
+        return true;
+    }
+
+    /** Current crew death count. */
+    public static int deathCount() {
+        return deathCount;
+    }
+
+    /** Stage refusal penalty: thrust reduced when crew is WARNING. */
+    public static double warningThrustPenaltyFraction() {
+        if (crew.level == CrewStatus.Level.WARNING) return 0.1;
+        if (crew.level == CrewStatus.Level.UNCONSCIOUS) return 0.3;
+        return 0.0;
+    }
+
     public static Result execute() {
         FlightLoop flown = FlightLoop.sit(twoStageOnPad()).liftoff();
         double live = flown.vessel().activeStage().propellantMassKg();
