@@ -70,7 +70,7 @@ public final class CrewStageSlice {
     public static final double REGENERATION_ENERGY_WH_PER_KG_O2 = 500.0;
 
     /** Mass ratio: kg O2 produced per kg CO2 processed (Sabatier + electrolysis). */
-    public static final double REGENERATION_O2_FROM_CO2_RATIO = 0.73;
+    public static final double REGENERATION_O2_FROM_CO2_RATIO = 0.85;
 
     /** Result of CO2-to-O2 regeneration attempt. */
     public record RegenerationResult(double o2ProducedKg, double energyConsumedWh) {
@@ -96,7 +96,7 @@ public final class CrewStageSlice {
 
     /** Crew life-support status. */
     private static final class CrewStatus {
-        enum Level { WARNING, UNCONSCIOUS, DEAD }
+        enum Level { HEALTHY, WARNING, UNCONSCIOUS, DEAD }
         final Level level;
         CrewStatus(Level level) { this.level = level; }
     }
@@ -136,14 +136,14 @@ public final class CrewStageSlice {
         return crew.level == CrewStatus.Level.WARNING;
     }
 
-    /** Autopilot is limited when there is no live crew aboard. */
+    /** Autopilot is limited when crew is not healthy (WARNING, UNCONSCIOUS, or DEAD). */
     public static boolean isAutopilotLimited() {
-        return !CrewStageSlice.isAlive();
+        return crew.level != CrewStatus.Level.HEALTHY;
     }
 
-    /** Manual control is unavailable when there is no live crew aboard. */
+    /** Manual control is unavailable when crew is not healthy (WARNING, UNCONSCIOUS, or DEAD). */
     public static boolean isManualControlUnavailable() {
-        return !CrewStageSlice.isAlive();
+        return crew.level != CrewStatus.Level.HEALTHY;
     }
 
     /** Recover crew from WARNING or UNCONSCIOUS when O2 supplied. Returns true if state improved. */
@@ -153,13 +153,23 @@ public final class CrewStageSlice {
             crew = new CrewStatus(CrewStatus.Level.WARNING);
             return true;
         }
-        // Already WARNING or alive with good O2
+        if (crew.level == CrewStatus.Level.WARNING) {
+            crew = new CrewStatus(CrewStatus.Level.HEALTHY);
+            return true;
+        }
+        // Already healthy
         return true;
     }
 
     /** Current crew death count. */
     public static int deathCount() {
         return deathCount;
+    }
+
+    /** Reset crew state and death count (test support). */
+    static void resetForTesting() {
+        crew = new CrewStatus(CrewStatus.Level.WARNING);
+        deathCount = 0;
     }
 
     /** Stage refusal penalty: thrust reduced when crew is WARNING. */

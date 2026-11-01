@@ -199,10 +199,10 @@ public final class Aerodynamics {
             throw new IllegalArgumentException("Wing lift inputs must be finite; aspect ratio must be positive");
         }
         double clAlpha = CL_ALPHA_2D * aspectRatio / (aspectRatio + 2.0);
-        double stall = Math.min(1.0, Math.abs(aoaRadians) / STALL_ANGLE_RAD);
+        double stall = Math.max(1.0, Math.abs(aoaRadians) / STALL_ANGLE_RAD);
         double lift = clAlpha * Math.sin(aoaRadians);
         if (stall > 1.0) {
-            lift *= STALL_LIFT_FACTOR + (1.0 - STALL_LIFT_FACTOR) / stall;
+            lift *= STALL_LIFT_FACTOR;
         }
         lift += Math.sin(elevonDeflectionRad) * 0.4 * clAlpha;
         return Math.max(-1.8, Math.min(1.8, lift));
@@ -213,7 +213,7 @@ public final class Aerodynamics {
         if (!Double.isFinite(cl) || aspectRatio <= 0.0 || !Double.isFinite(cl)) {
             throw new IllegalArgumentException("Induced drag inputs must be finite; aspect ratio positive");
         }
-        double e = OSWALD_E * (hasTip ? TIP_VORTEX_REDUCTION : 1.0);
+        double e = OSWALD_E * (hasTip ? (1.0 / TIP_VORTEX_REDUCTION) : 1.0);
         return cl * cl / (Math.PI * aspectRatio * e);
     }
 

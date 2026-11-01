@@ -311,7 +311,7 @@ public final class DockCapture {
     private static double angularError(BlockFace a, BlockFace b) {
         if (a == b) return 0.0;
         if (a == b.opposite()) return Math.PI;
-        if (a.horizontal() == b.horizontal()) return Math.PI / 2.0;
+        if (a.horizontal() != b.horizontal()) return Math.PI / 2.0;
         return Math.PI / 4.0;
     }
 

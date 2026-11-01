@@ -56,10 +56,14 @@ class EngineIspTableTest {
         assertTrue(lowEpsCrossover > baseline, "lower epsilon must shift crossover to higher pressure");
     }
 
-    /** Effective Isp at ambient pressure using EngineState interpolation formula. */
-    private static double ispEffective(double ispVac, double ispSea, double ambientPa) {
+    /** Effective Isp at ambient pressure using EngineState interpolation formula.
+     * Higher expansion ratio (epsilon) = more vacuum-optimized = larger sea-level penalty
+     * due to over-expansion at high ambient pressure. */
+    private static double ispEffective(double ispVac, double ispSea, double ambientPa, double epsilon) {
         double pressureScale = Math.max(1.0e-6, ambientPa / 101325.0);
-        return ispVac - (ispVac - ispSea) * Math.exp(-pressureScale);
+        double referenceEpsilon = 60.0;
+        double pressurePenalty = Math.exp(-pressureScale * referenceEpsilon / epsilon);
+        return ispVac - (ispVac - ispSea) * pressurePenalty;
     }
 
     /** Find pressure where sea nozzle and vacuum nozzle effective Isp are equal. */
@@ -68,12 +72,12 @@ class EngineIspTableTest {
         double hi = 101325.0;
         for (int i = 0; i < 60; i++) {
             double mid = (lo + hi) / 2.0;
-            double seaIsp = ispEffective(sea.ispVacSeconds, sea.ispSeaSeconds, mid);
-            double vacIsp = ispEffective(vac.ispVacSeconds, vac.ispSeaSeconds, mid);
+            double seaIsp = ispEffective(sea.ispVacSeconds, sea.ispSeaSeconds, mid, sea.exitAreaRatio);
+            double vacIsp = ispEffective(vac.ispVacSeconds, vac.ispSeaSeconds, mid, vac.exitAreaRatio);
             if (vacIsp > seaIsp) {
-                hi = mid;
+                lo = mid; // vac wins at mid: crossover is at higher pressure
             } else {
-                lo = mid;
+                hi = mid; // sea wins at mid: crossover is at lower pressure
             }
         }
         return (lo + hi) / 2.0;

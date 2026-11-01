@@ -73,7 +73,7 @@ public final class DockingPort {
     public static double angularError(BlockFace aFacing, BlockFace bFacing) {
         if (aFacing == bFacing) return 0.0;
         if (aFacing == bFacing.opposite()) return Math.PI;
-        if (aFacing.horizontal() == bFacing.horizontal()) return Math.PI / 2.0;
+        if (aFacing.horizontal() != bFacing.horizontal()) return Math.PI / 2.0;
         return Math.PI / 4.0;
     }
 

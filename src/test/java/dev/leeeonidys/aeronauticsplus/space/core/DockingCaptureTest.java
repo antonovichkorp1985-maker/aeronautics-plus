@@ -46,11 +46,13 @@ class DockingCaptureTest {
         VesselBlockGrid host = VesselBlockGrid.of(
                 new VesselBlockOccupant(new GridPos(0, 0, 0), VesselPartCatalog.PAD, BlockFace.UP),
                 new VesselBlockOccupant(new GridPos(0, 1, 0), VesselPartCatalog.CONTROLLER, BlockFace.UP),
-                new VesselBlockOccupant(new GridPos(0, 2, 0), VesselPartCatalog.DOCKING, BlockFace.EAST));
+                new VesselBlockOccupant(new GridPos(0, 2, 0), VesselPartCatalog.SEPARATOR, BlockFace.UP),
+                new VesselBlockOccupant(new GridPos(0, 3, 0), VesselPartCatalog.DOCKING, BlockFace.EAST));
         VesselBlockGrid guest = VesselBlockGrid.of(
                 new VesselBlockOccupant(new GridPos(0, 0, 0), VesselPartCatalog.PAD, BlockFace.UP),
                 new VesselBlockOccupant(new GridPos(0, 1, 0), VesselPartCatalog.CONTROLLER, BlockFace.UP),
-                new VesselBlockOccupant(new GridPos(0, 0, 0), VesselPartCatalog.DOCKING, BlockFace.WEST));
+                new VesselBlockOccupant(new GridPos(0, 2, 0), VesselPartCatalog.SEPARATOR, BlockFace.UP),
+                new VesselBlockOccupant(new GridPos(0, 3, 0), VesselPartCatalog.DOCKING, BlockFace.WEST));
 
         String reject = DockCapture.reject(host, guest, 1.0, 1.0);
         assertTrue(reject.isEmpty() || reject.startsWith("NOT_FACING"));

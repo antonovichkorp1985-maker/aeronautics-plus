@@ -63,7 +63,7 @@ public final class NozzleTable {
             double thrustSeaNewtons = 845000.0;
             double minThrottleFraction = 0.4;
             double gimbalLimitDegrees = 15.0;
-            java.util.regex.Pattern paramPattern = java.util.regex.Pattern.compile("(\\w+):\\s*([0-9.]+)");
+            java.util.regex.Pattern paramPattern = java.util.regex.Pattern.compile("\"(\\w+)\":\\s*([0-9.]+)");
             java.util.regex.Matcher paramMatcher = paramPattern.matcher(body);
             while (paramMatcher.find()) {
                 String key = paramMatcher.group(1);
