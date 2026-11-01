@@ -136,6 +136,16 @@ public final class CrewStageSlice {
         return crew.level == CrewStatus.Level.WARNING;
     }
 
+    /** Autopilot is limited when there is no live crew aboard. */
+    public static boolean isAutopilotLimited() {
+        return !CrewStageSlice.isAlive();
+    }
+
+    /** Manual control is unavailable when there is no live crew aboard. */
+    public static boolean isManualControlUnavailable() {
+        return !CrewStageSlice.isAlive();
+    }
+
     /** Recover crew from WARNING or UNCONSCIOUS when O2 supplied. Returns true if state improved. */
     public static boolean giveOxygen() {
         if (crew.level == CrewStatus.Level.DEAD) return false;
