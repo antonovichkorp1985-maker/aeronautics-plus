@@ -193,12 +193,33 @@ public record EngineState(
                 rcs, seaLevelSpecificImpulseSeconds);
     }
 
-    public EngineState withThrustAxis(Vector3d nextAxis) {
-        return new EngineState(
-                id, fuelId, oxidizerId, dryMassKg, thrustNewtons, specificImpulseSeconds,
-                mixtureRatio, throttle, gimbalDegrees, enabled, localPositionMeters, nextAxis,
-                rcs, seaLevelSpecificImpulseSeconds);
+    /** Minimum thrust fraction when engine is enabled (40% floor). */
+    public double minimumThrustFraction() {
+        return 0.4;
     }
+
+    /** Active thrust in newtons with 40% floor when enabled. */
+    public double activeThrustNewtonsAtLeast() {
+        double t = throttle;
+        if (enabled && t < minimumThrustFraction()) {
+            t = minimumThrustFraction();
+        }
+        return enabled ? thrustNewtons * t : 0.0;
+    }
+
+    /** Specific impulse at given ambient pressure, using sea-level Isp for mode. */
+    public double specificImpulseSecondsAt(double ambientPascals, boolean seaLevelMode) {
+        double ispVac = specificImpulseSeconds;
+        double ispSea = seaLevelSpecificImpulseSeconds;
+        if (seaLevelMode) {
+            return ispSea;
+        }
+        // Vacuum mode: interpolate between sea-level and vacuum Isp based on ambient pressure
+        double pressureScale = Math.max(1.0e-6, ambientPascals / 101325.0);
+        return ispVac - (ispVac - ispSea) * Math.exp(-pressureScale);
+    }
+
+    /** Thrust loss fraction from gimbal deflection, as fraction of max thrust. */
 
     public EngineState withThrustNewtons(double nextThrustNewtons) {
         return new EngineState(
@@ -232,6 +253,13 @@ public record EngineState(
             hinge = rest.cross(ortho);
         }
         return Quaternion.fromAxisAngle(hinge, maxAngle).rotate(rest).normalized();
+    }
+
+    public EngineState withThrustAxis(Vector3d nextAxis) {
+        return new EngineState(
+                id, fuelId, oxidizerId, dryMassKg, thrustNewtons, specificImpulseSeconds,
+                mixtureRatio, throttle, gimbalDegrees, enabled, localPositionMeters, nextAxis,
+                rcs, seaLevelSpecificImpulseSeconds);
     }
 
     public EngineState gimbalToward(Vector3d bodyDesired) {
