@@ -70,5 +70,7 @@
   "screen.aeronauticsplus.orbit_map.seated_controls": "Ниже 20 км управляйте из кресла пилота.",
   "screen.aeronauticsplus.build_diagnostics.title": "Диагностика сборки",
   "screen.aeronauticsplus.build_diagnostics.rebuild": "Пересобрать",
-  "screen.aeronauticsplus.build_diagnostics.clean": "Нет замечаний"
+  "screen.aeronauticsplus.build_diagnostics.clean": "Нет замечаний",
+  "screen.aeronauticsplus.mission.title": "Миссия",
+  "screen.aeronauticsplus.mission.run": "Запуск"
 }

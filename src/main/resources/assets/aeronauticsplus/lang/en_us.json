@@ -70,5 +70,7 @@
   "screen.aeronauticsplus.orbit_map.seated_controls": "Use pilot-seat controls below 20 km.",
   "screen.aeronauticsplus.build_diagnostics.title": "Vessel Diagnostics",
   "screen.aeronauticsplus.build_diagnostics.rebuild": "Rebuild",
-  "screen.aeronauticsplus.build_diagnostics.clean": "No diagnostics"
+  "screen.aeronauticsplus.build_diagnostics.clean": "No diagnostics",
+  "screen.aeronauticsplus.mission.title": "Mission",
+  "screen.aeronauticsplus.mission.run": "Run"
 }
