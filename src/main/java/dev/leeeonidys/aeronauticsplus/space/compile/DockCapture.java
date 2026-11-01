@@ -2,6 +2,9 @@ package dev.leeeonidys.aeronauticsplus.space.compile;
 
 import dev.leeeonidys.aeronauticsplus.space.core.VesselConnection;
 import dev.leeeonidys.aeronauticsplus.space.core.VesselDiagnostic;
+import dev.leeeonidys.aeronauticsplus.space.core.VesselState;
+import dev.leeeonidys.aeronauticsplus.space.core.OrbitState;
+import dev.leeeonidys.aeronauticsplus.space.core.Vector3d;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -335,5 +338,37 @@ public final class DockCapture {
     private static double calculateWorkload(double thrustN) {
         // 1 kN thrust = 2% workload per second (simplified from 2.3 physics)
         return Math.min(100.0, thrustN * 2.0);
+    }
+
+    /** Undock result: split grids plus pyrovalve impulse vector and separation points. */
+    public record Undock(
+            VesselBlockGrid host,
+            VesselBlockGrid guest,
+            Vector3d impulseVector,
+            GridPos hostPos,
+            GridPos guestPos) {
+    }
+
+    /** Undock: one-shot pyrovalve impulse on the host axis, debris from grid split, orbit-map lock. */
+    public static Undock undock(VesselBlockGrid docked, double impulseNewtons) {
+        if (docked == null || docked.isEmpty()) {
+            throw new IllegalArgumentException("Docked grid is required");
+        }
+        Pair pair = firstPair(docked);
+        if (pair == null) {
+            throw new IllegalStateException("NO_DOCK");
+        }
+        GridSplit gridSplit = split(docked);
+        Vector3d impulseDir = pair.host().facing().vector();
+        Vector3d impulseVector = impulseDir.multiply(impulseNewtons);
+        return new Undock(gridSplit.continuing(), gridSplit.booster(), impulseVector, pair.host().pos(), pair.guest().pos());
+    }
+
+    /** Orbit map lock after undock: freeze both vessels on their current trajectories. */
+    public static OrbitState lockOrbit(VesselState vessel) {
+        if (vessel == null) {
+            throw new IllegalArgumentException("Vessel is required");
+        }
+        return vessel.orbit();
     }
 }
