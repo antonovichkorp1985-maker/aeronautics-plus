@@ -1,6 +1,6 @@
 # Stage 3 Plan
 
-Three possible directions for future development. Choose one. Do not implement all three.
+Accepted order: 3A → 3C → 3B. This is a queue of stages, not alternatives.
 
 ## A) Docking
 - **Files**: `space/core/DockingNode.java`, `space/core/DockingPort.java`, `space/core/SoftCapture.java`, `space/core/HardCapture.java`
