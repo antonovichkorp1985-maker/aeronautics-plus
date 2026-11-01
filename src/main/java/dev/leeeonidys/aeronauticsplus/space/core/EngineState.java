@@ -308,6 +308,74 @@ public record EngineState(
         return 0.01 * angleRad * angleRad;
     }
 
+    /** Nozzle exit area ratio (epsilon). */
+    public static double getNozzleEpsilon(String nozzleId) {
+        return loadNozzleMap().getOrDefault(nozzleId, java.util.Collections.emptyMap()).getOrDefault("exitAreaRatio", 8.0);
+    }
+
+    /** Nozzle vacuum specific impulse (s). */
+    public static double getNozzleIspVac(String nozzleId) {
+        return loadNozzleMap().getOrDefault(nozzleId, java.util.Collections.emptyMap()).getOrDefault("ispVacSeconds", 311.0);
+    }
+
+    /** Nozzle sea-level specific impulse (s). */
+    public static double getNozzleIspSea(String nozzleId) {
+        return loadNozzleMap().getOrDefault(nozzleId, java.util.Collections.emptyMap()).getOrDefault("ispSeaSeconds", 282.0);
+    }
+
+    /** Nozzle vacuum thrust (N). */
+    public static double getNozzleThrustVac(String nozzleId) {
+        return loadNozzleMap().getOrDefault(nozzleId, java.util.Collections.emptyMap()).getOrDefault("thrustVacNewtons", 845000.0);
+    }
+
+    /** Nozzle sea-level thrust (N). */
+    public static double getNozzleThrustSea(String nozzleId) {
+        return loadNozzleMap().getOrDefault(nozzleId, java.util.Collections.emptyMap()).getOrDefault("thrustSeaNewtons", 845000.0);
+    }
+
+    /** Nozzle minimum throttle fraction. */
+    public static double getNozzleMinThrottle(String nozzleId) {
+        return loadNozzleMap().getOrDefault(nozzleId, java.util.Collections.emptyMap()).getOrDefault("minThrottleFraction", 0.4);
+    }
+
+    /** Nozzle gimbal limit (degrees). */
+    public static double getNozzleGimbalLimit(String nozzleId) {
+        return loadNozzleMap().getOrDefault(nozzleId, java.util.Collections.emptyMap()).getOrDefault("gimbalLimitDegrees", 15.0);
+    }
+
+    /** Load nozzle data from resources JSON. */
+    private static java.util.Map<String, java.util.Map<String, Double>> loadNozzleMap() {
+        try {
+            java.net.URL url = EngineState.class.getResource("/data/aeronauticsplus/nozzles/nozzles.json");
+            if (url == null) return java.util.Collections.emptyMap();
+            java.util.Scanner scanner = new java.util.Scanner(url.openStream()).useDelimiter("\\A");
+            String json = scanner.hasNext() ? scanner.next() : "";
+            scanner.close();
+            return parseNozzleJson(json);
+        } catch (Exception e) {
+            return java.util.Collections.emptyMap();
+        }
+    }
+
+    /** Parse nozzle JSON into a map of ID -> {key: value}. */
+    private static java.util.Map<String, java.util.Map<String, Double>> parseNozzleJson(String json) {
+        var result = new java.util.HashMap<String, java.util.Map<String, Double>>();
+        var matcher = java.util.regex.Pattern.compile("\"(\\w+)\":\\s*\\{([^}]+)\\}").matcher(json);
+        while (matcher.find()) {
+            String id = matcher.group(1);
+            String body = matcher.group(2);
+            var params = new java.util.HashMap<String, Double>();
+            var pmatcher = java.util.regex.Pattern.compile("(\\w+):\\s*([0-9.]+)").matcher(body);
+            while (pmatcher.find()) {
+                String key = pmatcher.group(1);
+                double value = Double.parseDouble(pmatcher.group(2));
+                params.put(key, value);
+            }
+            result.put(id, params);
+        }
+        return result;
+    }
+
     private static void requireName(String value, String label) {
         if (value == null || value.isBlank()) {
             throw new IllegalArgumentException(label + " id must not be blank");
