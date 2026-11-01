@@ -11,6 +11,10 @@ java {
     toolchain { languageVersion = JavaLanguageVersion.of(21) }
 }
 
+tasks.withType(Test) {
+    useJUnitPlatform()
+}
+
 repositories {
     mavenCentral()
     // Create Aeronautics (bundled jar) для compileOnly

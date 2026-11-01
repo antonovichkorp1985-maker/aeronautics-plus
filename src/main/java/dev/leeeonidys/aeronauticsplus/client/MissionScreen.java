@@ -32,8 +32,16 @@ public class MissionScreen extends Screen {
     public MissionScreen(MissionPlan plan) {
         super(Component.translatable("screen.aeronauticsplus.mission.title"));
         this.plan = plan;
-        this.compilation = VesselBlockCompiler.compile(VesselCompileSlice.twoStageStack()).analyze();
-        this.initial = compilation.toVesselState("mission-screen", SpaceBodies.parkingOrbit());
+        VesselCompilation compiled;
+        try {
+            compiled = VesselBlockCompiler.compile(VesselCompileSlice.twoStageStack()).analyze();
+        } catch (RuntimeException e) {
+            compiled = null;
+        }
+        this.compilation = compiled;
+        this.initial = compiled != null
+                ? compiled.toVesselState("mission-screen", SpaceBodies.parkingOrbit())
+                : null;
     }
 
     @Override
@@ -46,6 +54,9 @@ public class MissionScreen extends Screen {
     }
 
     private void run() {
+        if (initial == null) {
+            return;
+        }
         VesselState flown = MissionExecutor.execute(initial, plan);
         this.result = String.format(
                 "stages=%d speed=%.1f m/s energy=%.1f MJ mass=%.1f kg",
@@ -74,16 +85,19 @@ public class MissionScreen extends Screen {
             y += ROW_HEIGHT;
         }
         y += 6;
-        if (!compilation.isLaunchable()) {
+        if (compilation == null) {
+            graphics.drawString(font,
+                    Component.literal("Reference stack not compilable without controller block"),
+                    20, y, 0xFFFF5555, false);
+        } else if (!compilation.isLaunchable()) {
             graphics.drawString(font, Component.literal("Not launchable: " + compilation.diagnosticText()),
                     20, y, 0xFFFF5555, false);
-            y += ROW_HEIGHT;
         } else {
             graphics.drawString(font,
                     Component.literal("Stages: " + compilation.stages().size() + " — launchable"),
                     20, y, 0xFF58C4DD, false);
-            y += ROW_HEIGHT;
         }
+        y += ROW_HEIGHT;
         y += 6;
         if (ran) {
             graphics.drawString(font, Component.literal("Flown: " + result), 20, y, 0xFF5DADE2, false);
