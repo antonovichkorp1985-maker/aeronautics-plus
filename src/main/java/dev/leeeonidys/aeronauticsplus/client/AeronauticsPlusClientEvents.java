@@ -33,7 +33,7 @@ public final class AeronauticsPlusClientEvents {
     public static void registerGuiLayers(RegisterGuiLayersEvent event) {
         event.registerAboveAll(
                 ResourceLocation.fromNamespaceAndPath(AeronauticsPlus.MODID, "flight"),
-                FlightHud::render);
+                (graphics, delta) -> FlightHud.render(graphics, 0.0f));
     }
 
     @SubscribeEvent

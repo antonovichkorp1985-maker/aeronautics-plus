@@ -72,5 +72,6 @@
   "screen.aeronauticsplus.build_diagnostics.rebuild": "Пересобрать",
   "screen.aeronauticsplus.build_diagnostics.clean": "Нет замечаний",
   "screen.aeronauticsplus.mission.title": "Миссия",
-  "screen.aeronauticsplus.mission.run": "Запуск"
+  "screen.aeronauticsplus.mission.run": "Запуск",
+  "screen.aeronauticsplus.flight_hud.title": "Полётный HUD"
 }

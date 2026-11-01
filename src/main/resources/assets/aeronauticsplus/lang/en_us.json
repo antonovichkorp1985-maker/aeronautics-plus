@@ -72,5 +72,6 @@
   "screen.aeronauticsplus.build_diagnostics.rebuild": "Rebuild",
   "screen.aeronauticsplus.build_diagnostics.clean": "No diagnostics",
   "screen.aeronauticsplus.mission.title": "Mission",
-  "screen.aeronauticsplus.mission.run": "Run"
+  "screen.aeronauticsplus.mission.run": "Run",
+  "screen.aeronauticsplus.flight_hud.title": "Flight HUD"
 }
