@@ -33,8 +33,8 @@ public record EngineState(
         if (dryMassKg < 0.0 || !Double.isFinite(dryMassKg)) {
             throw new IllegalArgumentException("Engine dry mass must be finite and non-negative");
         }
-        if (!(thrustNewtons > 0.0) || !Double.isFinite(thrustNewtons)) {
-            throw new IllegalArgumentException("Thrust must be finite and positive");
+        if (!(thrustNewtons >= 0.0) || !Double.isFinite(thrustNewtons)) {
+            throw new IllegalArgumentException("Thrust must be finite and non-negative");
         }
         if (!(specificImpulseSeconds > 0.0) || !Double.isFinite(specificImpulseSeconds)) {
             throw new IllegalArgumentException("Specific impulse must be finite and positive");
