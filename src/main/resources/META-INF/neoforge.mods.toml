@@ -4,7 +4,7 @@ license="Apache-2.0"
 
 [[mods]]
 modId="aeronauticsplus"
-version="0.2.2-test.117"
+version="0.2.2-test.119"
 displayName="Aeronautics Plus"
 logoFile="icon.png"
 authors="LEEEONIDys"
