@@ -74,5 +74,9 @@
   "screen.aeronauticsplus.build_diagnostics.clean": "No diagnostics",
   "screen.aeronauticsplus.mission.title": "Mission",
   "screen.aeronauticsplus.mission.run": "Run",
+  "screen.aeronauticsplus.mission.no_vessel": "No vessel selected — open this screen on a built rocket.",
+  "screen.aeronauticsplus.mission.not_launchable": "Selected vessel is not launchable: %s",
+  "screen.aeronauticsplus.mission.vessel": "Vessel %s — stages %s, mass %s kg",
+  "screen.aeronauticsplus.mission.run_hint": "Run previews the plan on a copy; the live vessel is unchanged.",
   "screen.aeronauticsplus.flight_hud.title": "Flight HUD"
 }

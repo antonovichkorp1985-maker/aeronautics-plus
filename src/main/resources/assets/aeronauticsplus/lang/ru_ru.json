@@ -74,5 +74,9 @@
   "screen.aeronauticsplus.build_diagnostics.clean": "Нет замечаний",
   "screen.aeronauticsplus.mission.title": "Миссия",
   "screen.aeronauticsplus.mission.run": "Запуск",
+  "screen.aeronauticsplus.mission.no_vessel": "Аппарат не выбран — откройте экран на собранной ракете.",
+  "screen.aeronauticsplus.mission.not_launchable": "Выбранный аппарат не пригоден к запуску: %s",
+  "screen.aeronauticsplus.mission.vessel": "Аппарат %s — ступеней %s, масса %s кг",
+  "screen.aeronauticsplus.mission.run_hint": "Запуск считает план на копии; живой аппарат не меняется.",
   "screen.aeronauticsplus.flight_hud.title": "Полётный HUD"
 }

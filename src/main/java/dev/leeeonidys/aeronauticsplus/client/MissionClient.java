@@ -3,6 +3,7 @@ package dev.leeeonidys.aeronauticsplus.client;
 import dev.leeeonidys.aeronauticsplus.space.core.BurnAim;
 import dev.leeeonidys.aeronauticsplus.space.core.MissionEvent;
 import dev.leeeonidys.aeronauticsplus.space.core.MissionPlan;
+import dev.leeeonidys.aeronauticsplus.space.core.MissionTarget;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 
@@ -14,17 +15,28 @@ public final class MissionClient {
     private MissionClient() {
     }
 
-    /** Open the mission screen with a default plan. Idempotent: reopening is a no-op. */
+    /** Open with no vessel selected: the screen shows the empty state and disables Run. */
     public static void open() {
+        open(MissionTarget.empty(), defaultPlan());
+    }
+
+    /**
+     * Open bound to a concrete selected vessel and its stable id. Run previews the plan
+     * on an immutable copy — it never mutates the live entity, orbit map or world.
+     */
+    public static void open(MissionTarget target, MissionPlan plan) {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.screen instanceof MissionScreen) {
             return;
         }
-        MissionPlan plan = new MissionPlan("default", java.util.List.of(
+        minecraft.setScreen(new MissionScreen(target, plan));
+    }
+
+    private static MissionPlan defaultPlan() {
+        return new MissionPlan("default", java.util.List.of(
                 MissionEvent.burn("circularise", 6.0, BurnAim.PROGRADE),
                 MissionEvent.coast("coast", 20.0),
                 MissionEvent.burn("raise-apoapsis", 4.0, BurnAim.PROGRADE)));
-        minecraft.setScreen(new MissionScreen(plan));
     }
 
     /** Close the mission screen if open. */
