@@ -43,6 +43,7 @@
   "key.aeronauticsplus.warp_down": "Warp Down",
   "key.aeronauticsplus.hold": "Hold Cycle",
   "key.aeronauticsplus.undock": "Undock",
+  "key.aeronauticsplus.open_mission": "Open Mission",
   "screen.aeronauticsplus.orbit_map": "Kepler Map",
   "screen.aeronauticsplus.orbit_map.hint": "Altitude linear to 200 km — not Earth scale. Yellow ring is 20 km.",
   "screen.aeronauticsplus.orbit_map.empty": "Overworld snapshot received: no spacecraft or stations.",

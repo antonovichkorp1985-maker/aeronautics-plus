@@ -39,9 +39,15 @@ public class MissionScreen extends Screen {
             compiled = null;
         }
         this.compilation = compiled;
-        this.initial = compiled != null
-                ? compiled.toVesselState("mission-screen", SpaceBodies.parkingOrbit())
-                : null;
+        VesselState initialState = null;
+        if (compiled != null && compiled.isLaunchable()) {
+            try {
+                initialState = compiled.toVesselState("mission-screen", SpaceBodies.parkingOrbit());
+            } catch (IllegalStateException ignored) {
+                initialState = null;
+            }
+        }
+        this.initial = initialState;
     }
 
     @Override
