@@ -75,6 +75,9 @@ import dev.leeeonidys.aeronauticsplus.space.core.PyroLoopSlice;
 import dev.leeeonidys.aeronauticsplus.space.core.RadialLoopSlice;
 import dev.leeeonidys.aeronauticsplus.space.core.StrapOnSlice;
 import dev.leeeonidys.aeronauticsplus.space.world.CrewCommandPayload;
+import dev.leeeonidys.aeronauticsplus.space.world.MissionBurnPayload;
+import dev.leeeonidys.aeronauticsplus.space.world.MissionVesselDataPayload;
+import dev.leeeonidys.aeronauticsplus.space.world.MissionVesselRequestPayload;
 import dev.leeeonidys.aeronauticsplus.space.world.OrbitMapControlPayload;
 import dev.leeeonidys.aeronauticsplus.space.world.OrbitMapRequestPayload;
 import dev.leeeonidys.aeronauticsplus.space.world.OrbitMapSnapshotPayload;
@@ -521,10 +524,22 @@ public final class AeronauticsPlus {
                 CrewCommandPayload.TYPE,
                 CrewCommandPayload.STREAM_CODEC,
                 CrewCommandPayload::handle);
+        registrar.playToServer(
+                MissionBurnPayload.TYPE,
+                MissionBurnPayload.STREAM_CODEC,
+                MissionBurnPayload::handle);
+        registrar.playToServer(
+                MissionVesselRequestPayload.TYPE,
+                MissionVesselRequestPayload.STREAM_CODEC,
+                MissionVesselRequestPayload::handle);
         registrar.playToClient(
                 OrbitMapSnapshotPayload.TYPE,
                 OrbitMapSnapshotPayload.STREAM_CODEC,
                 OrbitMapSnapshotPayload::handle);
+        registrar.playToClient(
+                MissionVesselDataPayload.TYPE,
+                MissionVesselDataPayload.STREAM_CODEC,
+                MissionVesselDataPayload::handle);
     }
 
     private static void onCommonSetup(FMLCommonSetupEvent event) {

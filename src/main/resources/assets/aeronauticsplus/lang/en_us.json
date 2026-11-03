@@ -78,5 +78,10 @@
   "screen.aeronauticsplus.mission.not_launchable": "Selected vessel is not launchable: %s",
   "screen.aeronauticsplus.mission.vessel": "Vessel %s — stages %s, mass %s kg",
   "screen.aeronauticsplus.mission.run_hint": "Run previews the plan on a copy; the live vessel is unchanged.",
+  "screen.aeronauticsplus.mission.preview": "Preview",
+  "screen.aeronauticsplus.mission.confirm": "Confirm Execute",
+  "screen.aeronauticsplus.mission.preview_label": "PREVIEW (copy only, not applied)",
+  "screen.aeronauticsplus.mission.confirm_label": "CONFIRM (server-authoritative)",
+  "screen.aeronauticsplus.orbit_map.open_mission": "Open Mission Screen",
   "screen.aeronauticsplus.flight_hud.title": "Flight HUD"
 }

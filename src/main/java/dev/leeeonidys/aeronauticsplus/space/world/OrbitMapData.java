@@ -1,15 +1,24 @@
 package dev.leeeonidys.aeronauticsplus.space.world;
 
 import dev.leeeonidys.aeronauticsplus.space.compile.GridPos;
+import dev.leeeonidys.aeronauticsplus.space.core.BurnAim;
+import dev.leeeonidys.aeronauticsplus.space.core.BurnOutcome;
+import dev.leeeonidys.aeronauticsplus.space.core.FlightFault;
 import dev.leeeonidys.aeronauticsplus.space.core.FlightLoop;
 import dev.leeeonidys.aeronauticsplus.space.core.FlightPresence;
+import dev.leeeonidys.aeronauticsplus.space.core.MissionEvent;
+import dev.leeeonidys.aeronauticsplus.space.core.MissionExecutor;
+import dev.leeeonidys.aeronauticsplus.space.core.MissionPlan;
 import dev.leeeonidys.aeronauticsplus.space.core.OrbitMap;
 import dev.leeeonidys.aeronauticsplus.space.core.OrbitMapTrack;
 import dev.leeeonidys.aeronauticsplus.space.core.OrbitState;
 import dev.leeeonidys.aeronauticsplus.space.core.Vector3d;
+import dev.leeeonidys.aeronauticsplus.space.core.VesselDynamics;
+import dev.leeeonidys.aeronauticsplus.space.core.VesselState;
 import net.minecraft.world.entity.Entity;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -91,6 +100,19 @@ public final class OrbitMapData extends SavedData {
         return tracks;
     }
 
+    /** Find a registered map vessel by its OrbitMapTrack id. */
+    public FlightLoop findLoop(String trackId) {
+        if (trackId == null || trackId.isBlank()) {
+            return null;
+        }
+        for (FlightLoop loop : map.snapshot()) {
+            if (OrbitMapTrack.from(loop).id().equals(trackId)) {
+                return loop;
+            }
+        }
+        return null;
+    }
+
     /** Apply one discrete, validated spacecraft control to a vessel present on the map. */
     public String command(String trackId, int action) {
         try {
@@ -116,6 +138,77 @@ public final class OrbitMapData extends SavedData {
         } catch (RuntimeException failure) {
             String message = failure.getMessage();
             return message == null || message.isBlank() ? "Команда аппарата не выполнена." : message;
+        }
+    }
+
+    /**
+     * Server-authoritative execution of one confirmed burn on a selected orbit-map vessel.
+     * All validation happens before any state is mutated: no partial burns, no exceptions
+     * leak to the client, and a rejected burn leaves the vessel byte-identical.
+     */
+    public String executeBurn(String trackId, double orbitEpoch, String burnId,
+                              double durationSeconds, BurnAim aim) {
+        try {
+            // Locate the vessel first (read-only) so we can report delta-v on success.
+            FlightLoop current = null;
+            for (FlightLoop loop : map.snapshot()) {
+                if (OrbitMapTrack.from(loop).id().equals(trackId)) {
+                    current = loop;
+                    break;
+                }
+            }
+            if (current == null) {
+                return "Выбранный аппарат уже не на орбитальной карте.";
+            }
+            // Version check: vessel must not have moved since the client previewed.
+            if (Math.abs(current.vessel().orbit().epochSeconds() - orbitEpoch) > 1.0e-6) {
+                throw new IllegalStateException(
+                        "Аппарат изменился после превью — burn отменён.");
+            }
+            // Must be a managed orbit-map vessel (not a world entity or station).
+            if (current.presence() != FlightPresence.ORBIT_MAP) {
+                throw new IllegalStateException(
+                        "Аппарат не на орбитальной карте.");
+            }
+            // Control seat required.
+            if (!current.hasController()) {
+                throw new IllegalStateException("Нет бортового контроллера.");
+            }
+            VesselState vessel = current.vessel();
+            // Active stage must produce thrust.
+            if (!(vessel.activeStage().thrustNewtons() > 0.0)) {
+                throw new IllegalStateException("Нет тяги на активной ступени.");
+            }
+            // Fuel path must match the engine.
+            if (!vessel.activeStage().hasCompatibleFeed()) {
+                throw new IllegalStateException(
+                        "Топливная магистраль не совпадает с двигателем.");
+            }
+            // Pre-flight fuel check: the full burn must complete without depletion.
+            BurnOutcome trial = VesselDynamics.attemptBurn(vessel, durationSeconds);
+            if (trial.has(FlightFault.DRY_TANK)) {
+                throw new IllegalStateException("Недостаточно топлива для полного burn.");
+            }
+            if (!trial.completed()) {
+                throw new IllegalStateException(
+                        "Burn не может быть выполнен полностью: " + trial.faultText());
+            }
+            // Apply the burn through the shared executor (same code path as preview).
+            boolean updated = map.update(trackId, loop -> {
+                MissionPlan plan = new MissionPlan(burnId, java.util.List.of(
+                        MissionEvent.burn(burnId, durationSeconds, aim)));
+                return loop.withVessel(MissionExecutor.execute(loop.vessel(), plan));
+            });
+            if (!updated) {
+                return "Выбранный аппарат уже не на орбитальной карте.";
+            }
+            setDirty();
+            return "Burn выполнен: Δv≈"
+                    + String.format(Locale.ROOT, "%.1f", trial.deltaVMetersPerSecond())
+                    + " м/с, топливо израсходовано.";
+        } catch (RuntimeException failure) {
+            String message = failure.getMessage();
+            return message == null || message.isBlank() ? "Команда burn не выполнена." : message;
         }
     }
 

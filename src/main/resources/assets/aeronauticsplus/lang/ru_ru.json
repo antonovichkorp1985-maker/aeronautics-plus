@@ -78,5 +78,10 @@
   "screen.aeronauticsplus.mission.not_launchable": "Выбранный аппарат не пригоден к запуску: %s",
   "screen.aeronauticsplus.mission.vessel": "Аппарат %s — ступеней %s, масса %s кг",
   "screen.aeronauticsplus.mission.run_hint": "Запуск считает план на копии; живой аппарат не меняется.",
+  "screen.aeronauticsplus.mission.preview": "Предпросмотр",
+  "screen.aeronauticsplus.mission.confirm": "Подтвердить",
+  "screen.aeronauticsplus.mission.preview_label": "ПРЕДПРОСМОТР (только копия, не применяется)",
+  "screen.aeronauticsplus.mission.confirm_label": "ПОДТВЕРЖДЕНИЕ (сервер)",
+  "screen.aeronauticsplus.orbit_map.open_mission": "Открыть экран миссии",
   "screen.aeronauticsplus.flight_hud.title": "Полётный HUD"
 }

@@ -7,6 +7,7 @@ import dev.leeeonidys.aeronauticsplus.space.core.OrbitMapView;
 import dev.leeeonidys.aeronauticsplus.space.core.SolarSystem;
 import dev.leeeonidys.aeronauticsplus.space.core.SolarSystemMap;
 import dev.leeeonidys.aeronauticsplus.space.core.Vector3d;
+import dev.leeeonidys.aeronauticsplus.space.world.MissionVesselRequestPayload;
 import dev.leeeonidys.aeronauticsplus.space.world.OrbitMapControlPayload;
 import dev.leeeonidys.aeronauticsplus.space.world.OrbitMapRequestPayload;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -267,6 +268,14 @@ public final class OrbitMapScreen extends Screen {
                     sendControl(selected, actions[index]);
                     return true;
                 }
+            }
+        }
+        if (button == 0 && selected != null && panel == Panel.FLIGHT) {
+            int buttonY = 59 + 12 * 14 + 8;
+            if (mouseY >= buttonY && mouseY < buttonY + 13
+                    && mouseX >= panelX && mouseX < panelX + 88) {
+                PacketDistributor.sendToServer(new MissionVesselRequestPayload(selected.id()));
+                return true;
             }
         }
         if (leftPanelOpen && button == 0 && mouseX >= 10 && mouseX <= 160 && mouseY >= 60) {
@@ -730,6 +739,10 @@ private void drawThreeDimensionalMap(GuiGraphics graphics, OrbitMapView.Frame fr
         y = dataLine(graphics, "THRUST", String.format(Locale.ROOT, "%.0f N", track.availableThrustNewtons()), x, y);
         y = dataLine(graphics, "FUEL", String.format(Locale.ROOT, "%.1f kg", track.propellantMassKg()), x, y);
         dataLine(graphics, "Q", String.format(Locale.ROOT, "%.1f Pa", track.dynamicPressurePascals()), x, y);
+        int buttonY = y + 8;
+        graphics.fill(x, buttonY, x + 88, buttonY + 13, 0xFF24546A);
+        graphics.drawCenteredString(font, Component.translatable("screen.aeronauticsplus.orbit_map.open_mission"),
+                x + 44, buttonY + 3, 0xFFBDEBFA);
     }
 
     private void drawFlightControls(GuiGraphics graphics, OrbitMapTrack track, int x) {

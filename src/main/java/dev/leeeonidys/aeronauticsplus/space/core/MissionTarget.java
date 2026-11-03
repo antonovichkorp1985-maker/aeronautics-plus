@@ -7,11 +7,12 @@ import dev.leeeonidys.aeronauticsplus.space.compile.SpaceBodies;
  * Holds no reference to live flight: preview runs a plan against an immutable
  * {@link VesselState} copy, so the world entity and orbit map are never touched.
  */
-public record MissionTarget(String vesselId, VesselCompilation compilation, VesselState initial) {
+public record MissionTarget(String vesselId, VesselCompilation compilation, VesselState initial,
+                            String trackId) {
 
     /** No vessel picked yet: preview stays disabled and the screen shows the empty state. */
     public static MissionTarget empty() {
-        return new MissionTarget(null, null, null);
+        return new MissionTarget(null, null, null, null);
     }
 
     /** Compile the selected vessel for preview on a canonical parking orbit, if it can launch. */
@@ -25,7 +26,12 @@ public record MissionTarget(String vesselId, VesselCompilation compilation, Vess
                 state = null;
             }
         }
-        return new MissionTarget(vesselId, compiled, state);
+        return new MissionTarget(vesselId, compiled, state, vesselId);
+    }
+
+    /** Track id used to address this vessel on the server orbit map. */
+    public String trackId() {
+        return trackId == null || trackId.isBlank() ? vesselId : trackId;
     }
 
     /** True when a launchable vessel is selected and Run may execute the preview. */
