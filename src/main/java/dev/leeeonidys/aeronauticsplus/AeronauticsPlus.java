@@ -76,6 +76,7 @@ import dev.leeeonidys.aeronauticsplus.space.core.RadialLoopSlice;
 import dev.leeeonidys.aeronauticsplus.space.core.StrapOnSlice;
 import dev.leeeonidys.aeronauticsplus.space.world.CrewCommandPayload;
 import dev.leeeonidys.aeronauticsplus.space.world.MissionBurnPayload;
+import dev.leeeonidys.aeronauticsplus.space.world.MissionBurnResultPayload;
 import dev.leeeonidys.aeronauticsplus.space.world.MissionVesselDataPayload;
 import dev.leeeonidys.aeronauticsplus.space.world.MissionVesselRequestPayload;
 import dev.leeeonidys.aeronauticsplus.space.world.OrbitMapControlPayload;
@@ -540,6 +541,10 @@ public final class AeronauticsPlus {
                 MissionVesselDataPayload.TYPE,
                 MissionVesselDataPayload.STREAM_CODEC,
                 MissionVesselDataPayload::handle);
+        registrar.playToClient(
+                MissionBurnResultPayload.TYPE,
+                MissionBurnResultPayload.STREAM_CODEC,
+                MissionBurnResultPayload::handle);
     }
 
     private static void onCommonSetup(FMLCommonSetupEvent event) {

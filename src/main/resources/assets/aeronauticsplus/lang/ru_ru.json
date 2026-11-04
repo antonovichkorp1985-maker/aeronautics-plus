@@ -82,6 +82,9 @@
   "screen.aeronauticsplus.mission.confirm": "Подтвердить",
   "screen.aeronauticsplus.mission.preview_label": "ПРЕДПРОСМОТР (только копия, не применяется)",
   "screen.aeronauticsplus.mission.confirm_label": "ПОДТВЕРЖДЕНИЕ (сервер)",
+  "screen.aeronauticsplus.mission.confirm_sending": "Ожидание ответа сервера...",
+  "screen.aeronauticsplus.mission.confirm_success": "Burn подтверждён: %s",
+  "screen.aeronauticsplus.mission.confirm_failure": "Burn отвергнут: %s",
   "screen.aeronauticsplus.orbit_map.open_mission": "Открыть экран миссии",
   "screen.aeronauticsplus.flight_hud.title": "Полётный HUD"
 }

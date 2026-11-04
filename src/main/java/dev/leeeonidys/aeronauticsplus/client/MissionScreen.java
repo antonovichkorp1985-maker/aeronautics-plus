@@ -30,6 +30,9 @@ public class MissionScreen extends Screen {
     private double burnDuration;
     private String previewResult;
     private String confirmResult;
+    private String pendingBurnId;
+    private boolean confirmSuccess;
+    private Button confirmButton;
 
     public MissionScreen(MissionTarget target, MissionPlan plan) {
         super(Component.translatable("screen.aeronauticsplus.mission.title"));
@@ -39,6 +42,8 @@ public class MissionScreen extends Screen {
         this.burnDuration = 5.0;
         this.previewResult = null;
         this.confirmResult = null;
+        this.pendingBurnId = null;
+        this.confirmSuccess = false;
     }
 
     @Override
@@ -79,7 +84,8 @@ public class MissionScreen extends Screen {
                 Component.translatable("screen.aeronauticsplus.mission.confirm"), button -> confirmBurn())
                 .bounds(cx - BUTTON_WIDTH / 2, height - 3, BUTTON_WIDTH, BUTTON_HEIGHT)
                 .build();
-        confirm.active = target.previewable() && previewResult != null;
+        confirm.active = target.previewable() && previewResult != null && pendingBurnId == null;
+        confirmButton = confirm;
         addRenderableWidget(confirm);
     }
 
@@ -96,12 +102,20 @@ public class MissionScreen extends Screen {
         burnAim = values[next];
         previewResult = null; // preview is stale when aim changes
         confirmResult = null;
+        pendingBurnId = null; // user changed aim — cancel pending confirmation
+        if (confirmButton != null) {
+            confirmButton.active = target.previewable() && previewResult != null && pendingBurnId == null;
+        }
     }
 
     private void adjustDuration(double delta) {
         burnDuration = Math.max(0.5, Math.min(300.0, burnDuration + delta));
         previewResult = null; // preview is stale when duration changes
         confirmResult = null;
+        pendingBurnId = null; // user changed duration — cancel pending confirmation
+        if (confirmButton != null) {
+            confirmButton.active = target.previewable() && previewResult != null && pendingBurnId == null;
+        }
     }
 
     private void runPreview() {
@@ -122,7 +136,7 @@ public class MissionScreen extends Screen {
     }
 
     private void confirmBurn() {
-        if (!target.previewable() || previewResult == null) {
+        if (!target.previewable() || previewResult == null || pendingBurnId != null) {
             return;
         }
         String trackId = target.trackId();
@@ -130,7 +144,35 @@ public class MissionScreen extends Screen {
         String burnId = "confirm-" + System.currentTimeMillis();
         PacketDistributor.sendToServer(new MissionBurnPayload(
                 trackId, revision, burnId, burnDuration, burnAim.name()));
-        confirmResult = "Подтверждение отправлено на сервер (burn " + burnAim + " " + String.format(Locale.ROOT, "%.1f", burnDuration) + " с).";
+        pendingBurnId = burnId;
+        confirmSuccess = false;
+        confirmResult = Component.translatable("screen.aeronauticsplus.mission.confirm_sending").getString();
+        if (confirmButton != null) {
+            confirmButton.active = false;
+        }
+    }
+
+    /** Доставляется из {@link MissionBurnResultPayload} сервера.
+     *  Коррелирует по trackId + burnId; игнорирует опоздавшие или устаревшие ответы. */
+    public void onBurnResult(String trackId, String burnId, boolean success, String message) {
+        if (pendingBurnId == null || !pendingBurnId.equals(burnId)) {
+            return; // опоздавший или устаревший ответ для другой/завершённой команды
+        }
+        if (!target.trackId().equals(trackId)) {
+            return; // ответ для другого трека
+        }
+        pendingBurnId = null;
+        confirmSuccess = success;
+        if (success) {
+            confirmResult = Component.translatable(
+                    "screen.aeronauticsplus.mission.confirm_success", message).getString();
+        } else {
+            confirmResult = Component.translatable(
+                    "screen.aeronauticsplus.mission.confirm_failure", message).getString();
+        }
+        if (confirmButton != null) {
+            confirmButton.active = target.previewable() && previewResult != null && pendingBurnId == null;
+        }
     }
 
     @Override
@@ -202,7 +244,7 @@ public class MissionScreen extends Screen {
                     20, y, 0xFFFFC857, false);
             y += ROW_HEIGHT;
             graphics.drawString(font, Component.literal(confirmResult), 20, y,
-                    confirmResult.startsWith("Ошибка") || confirmResult.contains("отменён") ? 0xFFFF5555 : 0xFF5DADE2, false);
+                    confirmSuccess ? 0xFF5DADE2 : 0xFFFF5555, false);
         }
 
         super.render(graphics, mouseX, mouseY, partialTick);

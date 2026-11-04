@@ -11,6 +11,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 /** Client intent to execute one confirmed burn on a selected orbit-map vessel.
@@ -71,10 +72,12 @@ public record MissionBurnPayload(String trackId, long revision, String burnId,
                         Component.literal("Орбитальная карта недоступна."), true);
                 return;
             }
-            String result = OrbitMapData.get(overworld)
+            OrbitMapData.BurnResult result = OrbitMapData.get(overworld)
                     .executeBurn(payload.trackId(), payload.revision(), payload.burnId(),
                             payload.durationSeconds(), BurnAim.valueOf(payload.aimName()));
-            serverPlayer.displayClientMessage(Component.literal(result), true);
+            PacketDistributor.sendToPlayer(serverPlayer,
+                    new MissionBurnResultPayload(payload.trackId(), payload.burnId(),
+                            result.success(), result.message()));
         });
     }
 }

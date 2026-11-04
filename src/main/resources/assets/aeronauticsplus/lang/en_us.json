@@ -82,6 +82,9 @@
   "screen.aeronauticsplus.mission.confirm": "Confirm Execute",
   "screen.aeronauticsplus.mission.preview_label": "PREVIEW (copy only, not applied)",
   "screen.aeronauticsplus.mission.confirm_label": "CONFIRM (server-authoritative)",
+  "screen.aeronauticsplus.mission.confirm_sending": "Awaiting server response...",
+  "screen.aeronauticsplus.mission.confirm_success": "Burn confirmed: %s",
+  "screen.aeronauticsplus.mission.confirm_failure": "Burn rejected: %s",
   "screen.aeronauticsplus.orbit_map.open_mission": "Open Mission Screen",
   "screen.aeronauticsplus.flight_hud.title": "Flight HUD"
 }

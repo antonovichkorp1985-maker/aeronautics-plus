@@ -45,6 +45,10 @@ public final class OrbitMapData extends SavedData {
     /** Burn IDs already executed this session; capped to avoid unbounded growth. */
     private final Set<String> processedBurnIds = new LinkedHashSet<>();
 
+    /** Result of a burn execution: success flag plus a descriptive message. */
+    public record BurnResult(boolean success, String message) {
+    }
+
     public static OrbitMapData get(ServerLevel level) {
         return level.getDataStorage().computeIfAbsent(
                 new SavedData.Factory<>(OrbitMapData::new, OrbitMapData::load),
@@ -177,81 +181,72 @@ public final class OrbitMapData extends SavedData {
      * confirm does not invalidate a still-valid burn. A duplicated burnId is idempotent:
      * it is executed once and subsequent deliveries are rejected without mutation.
      */
-    public String executeBurn(String trackId, long revision, String burnId,
-                              double durationSeconds, BurnAim aim) {
-        try {
-            // Idempotency: one burnId executes at most once.
-            if (processedBurnIds.contains(burnId)) {
-                return "Burn уже выполнен (дубликат запроса игнорирован).";
-            }
-            // Locate the vessel first (read-only) so we can report delta-v on success.
-            FlightLoop current = null;
-            for (FlightLoop loop : map.snapshot()) {
-                if (OrbitMapTrack.from(loop).id().equals(trackId)) {
-                    current = loop;
-                    break;
-                }
-            }
-            if (current == null) {
-                return "Выбранный аппарат уже не на орбитальной карте.";
-            }
-            // Revision check: vessel/state must not have been mutated since preview.
-            // Normal map-tick orbit advancement does not change the revision.
-            if (map.revision() != revision) {
-                throw new IllegalStateException(
-                        "Состояние карты изменилось после превью — burn отменён.");
-            }
-            // Must be a managed orbit-map vessel (not a world entity or station).
-            if (current.presence() != FlightPresence.ORBIT_MAP) {
-                throw new IllegalStateException(
-                        "Аппарат не на орбитальной карте.");
-            }
-            // Control seat required.
-            if (!current.hasController()) {
-                throw new IllegalStateException("Нет бортового контроллера.");
-            }
-            VesselState vessel = current.vessel();
-            // Active stage must produce thrust.
-            if (!(vessel.activeStage().thrustNewtons() > 0.0)) {
-                throw new IllegalStateException("Нет тяги на активной ступени.");
-            }
-            // Fuel path must match the engine.
-            if (!vessel.activeStage().hasCompatibleFeed()) {
-                throw new IllegalStateException(
-                        "Топливная магистраль не совпадает с двигателем.");
-            }
-            // Pre-flight fuel check: the full burn must complete without depletion.
-            BurnOutcome trial = VesselDynamics.attemptBurn(vessel, durationSeconds);
-            if (trial.has(FlightFault.DRY_TANK)) {
-                throw new IllegalStateException("Недостаточно топлива для полного burn.");
-            }
-            if (!trial.completed()) {
-                throw new IllegalStateException(
-                        "Burn не может быть выполнен полностью: " + trial.faultText());
-            }
-            // Apply the burn through the shared executor (same code path as preview).
-            boolean updated = map.update(trackId, loop -> {
-                MissionPlan plan = new MissionPlan(burnId, java.util.List.of(
-                        MissionEvent.burn(burnId, durationSeconds, aim)));
-                return loop.withVessel(MissionExecutor.execute(loop.vessel(), plan));
-            });
-            if (!updated) {
-                return "Выбранный аппарат уже не на орбитальной карте.";
-            }
-            processedBurnIds.add(burnId);
-            // Cap the dedup set: evict the oldest entry when full so it never grows unbounded.
-            if (processedBurnIds.size() > MAX_PROCESSED_BURN_IDS) {
-                String oldest = processedBurnIds.iterator().next();
-                processedBurnIds.remove(oldest);
-            }
-            setDirty();
-            return "Burn выполнен: Δv≈"
-                    + String.format(Locale.ROOT, "%.1f", trial.deltaVMetersPerSecond())
-                    + " м/с, топливо израсходовано.";
-        } catch (RuntimeException failure) {
-            String message = failure.getMessage();
-            return message == null || message.isBlank() ? "Команда burn не выполнена." : message;
+    public BurnResult executeBurn(String trackId, long revision, String burnId,
+                                  double durationSeconds, BurnAim aim) {
+        // Idempotency: one burnId executes at most once.
+        if (processedBurnIds.contains(burnId)) {
+            return new BurnResult(true, "Burn уже выполнен (дубликат запроса игнорирован).");
         }
+        // Locate the vessel first (read-only) so we can report delta-v on success.
+        FlightLoop current = null;
+        for (FlightLoop loop : map.snapshot()) {
+            if (OrbitMapTrack.from(loop).id().equals(trackId)) {
+                current = loop;
+                break;
+            }
+        }
+        if (current == null) {
+            return new BurnResult(false, "Выбранный аппарат уже не на орбитальной карте.");
+        }
+        // Revision check: vessel/state must not have been mutated since preview.
+        // Normal map-tick orbit advancement does not change the revision.
+        if (map.revision() != revision) {
+            return new BurnResult(false, "Состояние карты изменилось после превью — burn отменён.");
+        }
+        // Must be a managed orbit-map vessel (not a world entity or station).
+        if (current.presence() != FlightPresence.ORBIT_MAP) {
+            return new BurnResult(false, "Аппарат не на орбитальной карте.");
+        }
+        // Control seat required.
+        if (!current.hasController()) {
+            return new BurnResult(false, "Нет бортового контроллера.");
+        }
+        VesselState vessel = current.vessel();
+        // Active stage must produce thrust.
+        if (!(vessel.activeStage().thrustNewtons() > 0.0)) {
+            return new BurnResult(false, "Нет тяги на активной ступени.");
+        }
+        // Fuel path must match the engine.
+        if (!vessel.activeStage().hasCompatibleFeed()) {
+            return new BurnResult(false, "Топливная магистраль не совпадает с двигателем.");
+        }
+        // Pre-flight fuel check: the full burn must complete without depletion.
+        BurnOutcome trial = VesselDynamics.attemptBurn(vessel, durationSeconds);
+        if (trial.has(FlightFault.DRY_TANK)) {
+            return new BurnResult(false, "Недостаточно топлива для полного burn.");
+        }
+        if (!trial.completed()) {
+            return new BurnResult(false, "Burn не может быть выполнен полностью: " + trial.faultText());
+        }
+        // Apply the burn through the shared executor (same code path as preview).
+        boolean updated = map.update(trackId, loop -> {
+            MissionPlan plan = new MissionPlan(burnId, java.util.List.of(
+                    MissionEvent.burn(burnId, durationSeconds, aim)));
+            return loop.withVessel(MissionExecutor.execute(loop.vessel(), plan));
+        });
+        if (!updated) {
+            return new BurnResult(false, "Выбранный аппарат уже не на орбитальной карте.");
+        }
+        processedBurnIds.add(burnId);
+        // Cap the dedup set: evict the oldest entry when full so it never grows unbounded.
+        if (processedBurnIds.size() > MAX_PROCESSED_BURN_IDS) {
+            String oldest = processedBurnIds.iterator().next();
+            processedBurnIds.remove(oldest);
+        }
+        setDirty();
+        return new BurnResult(true, "Burn выполнен: Δv≈"
+                + String.format(Locale.ROOT, "%.1f", trial.deltaVMetersPerSecond())
+                + " м/с, топливо израсходовано.");
     }
 
     private static FlightLoop applyControl(FlightLoop loop, int action) {
