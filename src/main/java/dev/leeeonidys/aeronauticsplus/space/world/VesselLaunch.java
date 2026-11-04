@@ -15,6 +15,7 @@ import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 
@@ -47,8 +48,12 @@ public final class VesselLaunch {
                 return "Сущность не создалась, сборка возвращена на стол.";
             }
             for (Player rider : crew) {
+                Entity seat = rider.getVehicle();
                 rider.stopRiding();
                 rider.startRiding(entity, true);
+                if (seat instanceof SeatEntity) {
+                    seat.discard();
+                }
             }
             return "";
         } catch (IllegalStateException | IllegalArgumentException exception) {
