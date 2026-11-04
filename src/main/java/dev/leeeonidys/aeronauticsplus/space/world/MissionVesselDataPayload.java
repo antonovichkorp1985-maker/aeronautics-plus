@@ -34,7 +34,7 @@ public record MissionVesselDataPayload(
         String bodyId,
         double posX, double posY, double posZ,
         double velX, double velY, double velZ,
-        double epoch)
+        double epoch, long revision)
         implements CustomPacketPayload {
 
     public static final Type<MissionVesselDataPayload> TYPE = new Type<>(
@@ -56,6 +56,7 @@ public record MissionVesselDataPayload(
                         buf.writeDouble(value.velY());
                         buf.writeDouble(value.velZ());
                         buf.writeDouble(value.epoch());
+                        buf.writeLong(value.revision());
                     },
                     buf -> new MissionVesselDataPayload(
                             buf.readUtf(256), buf.readUtf(256), buf.readUtf(4096),
@@ -63,7 +64,7 @@ public record MissionVesselDataPayload(
                             buf.readUtf(64),
                             buf.readDouble(), buf.readDouble(), buf.readDouble(),
                             buf.readDouble(), buf.readDouble(), buf.readDouble(),
-                            buf.readDouble()));
+                            buf.readDouble(), buf.readLong()));
 
     public MissionVesselDataPayload {
         if (trackId == null || trackId.isBlank() || trackId.length() > 256) {
@@ -77,6 +78,9 @@ public record MissionVesselDataPayload(
         }
         if (bodyId == null || bodyId.isBlank()) {
             throw new IllegalArgumentException("Mission vessel data body id is invalid");
+        }
+        if (revision < 0L) {
+            throw new IllegalArgumentException("Mission vessel data revision is invalid");
         }
     }
 
@@ -107,7 +111,7 @@ public record MissionVesselDataPayload(
                 VesselCompilation compiled = VesselBlockCompiler.analyze(grid);
                 VesselState state = compiled.toVesselState(payload.vesselId(), payload.orbit());
                 MissionTarget target = new MissionTarget(
-                        payload.vesselId(), compiled, state, payload.trackId());
+                        payload.vesselId(), compiled, state, payload.trackId(), payload.revision());
                 MissionPlan plan = new MissionPlan("burn", List.of(
                         MissionEvent.burn("burn", 5.0, BurnAim.PROGRADE)));
                 minecraft.setScreen(new MissionScreen(target, plan));

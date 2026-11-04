@@ -108,6 +108,10 @@ public class MissionScreen extends Screen {
         if (!target.previewable()) {
             return;
         }
+        // Preview uses the same aim and duration that will be sent to the server on confirm,
+        // so the previewed state matches the commanded burn exactly.
+        MissionPlan plan = new MissionPlan("preview", java.util.List.of(
+                MissionEvent.burn("preview", burnDuration, burnAim)));
         var preview = target.preview(plan);
         previewResult = String.format(Locale.ROOT,
                 "speed=%.1f m/s  dV=%.1f m/s  mass=%.1f kg",
@@ -122,10 +126,10 @@ public class MissionScreen extends Screen {
             return;
         }
         String trackId = target.trackId();
-        double orbitEpoch = target.initial().orbit().epochSeconds();
+        long revision = target.revision();
         String burnId = "confirm-" + System.currentTimeMillis();
         PacketDistributor.sendToServer(new MissionBurnPayload(
-                trackId, orbitEpoch, burnId, burnDuration, burnAim.name()));
+                trackId, revision, burnId, burnDuration, burnAim.name()));
         confirmResult = "Подтверждение отправлено на сервер (burn " + burnAim + " " + String.format(Locale.ROOT, "%.1f", burnDuration) + " с).";
     }
 

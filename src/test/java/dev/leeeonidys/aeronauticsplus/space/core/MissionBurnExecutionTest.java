@@ -207,4 +207,70 @@ class MissionBurnExecutionTest {
         assertNotEquals(updatedState.orbit(), vessel.orbit(),
                 "burn changed orbit in map");
     }
+
+    @Test
+    void orbitMapRevisionNotIncrementedByAdvance() {
+        VesselCompilation compiled = launchable();
+        VesselState vessel = compiled.toVesselState("ship-1", SpaceBodies.parkingOrbit());
+        FlightLoop loop = new FlightLoop(
+                FlightPresence.ORBIT_MAP,
+                new VesselBlockGrid(List.of()),
+                new VesselBlockGrid(List.of()),
+                new VesselBlockGrid(List.of()),
+                vessel,
+                null);
+
+        OrbitMap map = new OrbitMap();
+        map.enter(loop);
+        long revisionBefore = map.revision();
+
+        map.advance(0.05);
+        map.advance(0.05);
+        map.advance(0.05);
+
+        assertEquals(revisionBefore, map.revision(),
+                "normal map-tick orbit advancement must not change revision");
+    }
+
+    @Test
+    void orbitMapRevisionIncrementedByUpdate() {
+        VesselCompilation compiled = launchable();
+        VesselState vessel = compiled.toVesselState("ship-1", SpaceBodies.parkingOrbit());
+        FlightLoop loop = new FlightLoop(
+                FlightPresence.ORBIT_MAP,
+                new VesselBlockGrid(List.of()),
+                new VesselBlockGrid(List.of()),
+                new VesselBlockGrid(List.of()),
+                vessel,
+                null);
+
+        OrbitMap map = new OrbitMap();
+        map.enter(loop);
+        long revisionBefore = map.revision();
+
+        map.update(OrbitMapTrack.from(loop).id(), current -> current);
+
+        assertNotEquals(revisionBefore, map.revision(),
+                "map update (mutation) must increment revision");
+    }
+
+    @Test
+    void orbitMapRevisionIncrementedByEnter() {
+        OrbitMap map = new OrbitMap();
+        long revisionBefore = map.revision();
+
+        VesselCompilation compiled = launchable();
+        VesselState vessel = compiled.toVesselState("ship-1", SpaceBodies.parkingOrbit());
+        FlightLoop loop = new FlightLoop(
+                FlightPresence.ORBIT_MAP,
+                new VesselBlockGrid(List.of()),
+                new VesselBlockGrid(List.of()),
+                new VesselBlockGrid(List.of()),
+                vessel,
+                null);
+        map.enter(loop);
+
+        assertNotEquals(revisionBefore, map.revision(),
+                "map enter (mutation) must increment revision");
+    }
 }

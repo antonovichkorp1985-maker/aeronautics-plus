@@ -64,7 +64,7 @@ public record MissionVesselRequestPayload(String trackId) implements CustomPacke
                             orbit.centralBody().id(),
                             orbit.positionMeters().x(), orbit.positionMeters().y(), orbit.positionMeters().z(),
                             orbit.velocityMetersPerSecond().x(), orbit.velocityMetersPerSecond().y(), orbit.velocityMetersPerSecond().z(),
-                            orbit.epochSeconds()));
+                            orbit.epochSeconds(), mapData.mapRevision()));
         });
     }
 }

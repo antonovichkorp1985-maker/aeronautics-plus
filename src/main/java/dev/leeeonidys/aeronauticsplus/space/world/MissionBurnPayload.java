@@ -15,7 +15,7 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 /** Client intent to execute one confirmed burn on a selected orbit-map vessel.
  *  The server re-validates everything; the client never sends authoritative state. */
-public record MissionBurnPayload(String trackId, double orbitEpoch, String burnId,
+public record MissionBurnPayload(String trackId, long revision, String burnId,
                                  double durationSeconds, String aimName)
         implements CustomPacketPayload {
 
@@ -25,21 +25,21 @@ public record MissionBurnPayload(String trackId, double orbitEpoch, String burnI
             StreamCodec.of(
                     (buf, value) -> {
                         buf.writeUtf(value.trackId());
-                        buf.writeDouble(value.orbitEpoch());
+                        buf.writeLong(value.revision());
                         buf.writeUtf(value.burnId());
                         buf.writeDouble(value.durationSeconds());
                         buf.writeUtf(value.aimName());
                     },
                     buf -> new MissionBurnPayload(
-                            buf.readUtf(256), buf.readDouble(), buf.readUtf(256),
+                            buf.readUtf(256), buf.readLong(), buf.readUtf(256),
                             buf.readDouble(), buf.readUtf(64)));
 
     public MissionBurnPayload {
         if (trackId == null || trackId.isBlank() || trackId.length() > 256) {
             throw new IllegalArgumentException("Mission burn track id is invalid");
         }
-        if (!Double.isFinite(orbitEpoch) || orbitEpoch < 0.0) {
-            throw new IllegalArgumentException("Mission burn orbit epoch is invalid");
+        if (revision < 0L) {
+            throw new IllegalArgumentException("Mission burn revision is invalid");
         }
         if (burnId == null || burnId.isBlank() || burnId.length() > 64) {
             throw new IllegalArgumentException("Mission burn id is invalid");
@@ -72,7 +72,7 @@ public record MissionBurnPayload(String trackId, double orbitEpoch, String burnI
                 return;
             }
             String result = OrbitMapData.get(overworld)
-                    .executeBurn(payload.trackId(), payload.orbitEpoch(), payload.burnId(),
+                    .executeBurn(payload.trackId(), payload.revision(), payload.burnId(),
                             payload.durationSeconds(), BurnAim.valueOf(payload.aimName()));
             serverPlayer.displayClientMessage(Component.literal(result), true);
         });

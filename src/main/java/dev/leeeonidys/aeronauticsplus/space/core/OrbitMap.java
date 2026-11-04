@@ -13,12 +13,18 @@ import java.util.function.UnaryOperator;
  */
 public final class OrbitMap {
     private final List<FlightLoop> vessels = new ArrayList<>();
+    private long revision = 0;
+
+    public long revision() {
+        return revision;
+    }
 
     public void enter(FlightLoop loop) {
         if (loop == null || loop.presence() != FlightPresence.ORBIT_MAP) {
             throw new IllegalStateException("Only a map vehicle enters the orbit map");
         }
         vessels.add(loop);
+        revision++;
     }
 
     /** Replace one registered map vessel after a server-authorized GUI command. */
@@ -36,6 +42,7 @@ public final class OrbitMap {
                 throw new IllegalStateException("Map command must keep the vessel on the orbit map");
             }
             vessels.set(i, updated);
+            revision++;
             return true;
         }
         return false;
@@ -62,6 +69,7 @@ public final class OrbitMap {
                     FlightLoop joined = a.dock(b, dist);
                     vessels.set(i, joined);
                     vessels.remove(j);
+                    revision++;
                     return true;
                 } catch (RuntimeException ignored) {
                     // not this pair
@@ -88,6 +96,7 @@ public final class OrbitMap {
             try {
                 FlightLoop occupied = loop.occupyStation();
                 vessels.remove(i);
+                revision++;
                 return occupied;
             } catch (IllegalStateException ignored) {
                 // not parked or no habitat

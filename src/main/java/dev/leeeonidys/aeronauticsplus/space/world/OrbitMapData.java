@@ -17,8 +17,10 @@ import dev.leeeonidys.aeronauticsplus.space.core.VesselDynamics;
 import dev.leeeonidys.aeronauticsplus.space.core.VesselState;
 import net.minecraft.world.entity.Entity;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -31,13 +33,29 @@ public final class OrbitMapData extends SavedData {
     public static final String ID = "aeronauticsplus_orbit_map";
     private static final double STEP_SECONDS = 0.05;
 
+    /** Map tick step, exposed for tests. */
+    public static double stepSeconds() {
+        return STEP_SECONDS;
+    }
+
     private final OrbitMap map = new OrbitMap();
     private final List<FlightLoop> pendingSpawn = new ArrayList<>();
+    private final Set<String> processedBurnIds = new HashSet<>();
 
     public static OrbitMapData get(ServerLevel level) {
         return level.getDataStorage().computeIfAbsent(
                 new SavedData.Factory<>(OrbitMapData::new, OrbitMapData::load),
                 ID);
+    }
+
+    /** Discrete map revision: incremented on mutations, not on normal orbit-advance ticks. */
+    public long mapRevision() {
+        return map.revision();
+    }
+
+    /** Snapshot of map vessels, for test observation of post-burn state. */
+    public List<FlightLoop> mapSnapshot() {
+        return map.snapshot();
     }
 
     public static OrbitMapData load(CompoundTag tag, HolderLookup.Provider registries) {
@@ -145,10 +163,19 @@ public final class OrbitMapData extends SavedData {
      * Server-authoritative execution of one confirmed burn on a selected orbit-map vessel.
      * All validation happens before any state is mutated: no partial burns, no exceptions
      * leak to the client, and a rejected burn leaves the vessel byte-identical.
+     * <p>
+     * The stale check uses the map's discrete revision (incremented on mutations, not on
+     * normal orbit-advance ticks) so that routine Kepler progression between preview and
+     * confirm does not invalidate a still-valid burn. A duplicated burnId is idempotent:
+     * it is executed once and subsequent deliveries are rejected without mutation.
      */
-    public String executeBurn(String trackId, double orbitEpoch, String burnId,
+    public String executeBurn(String trackId, long revision, String burnId,
                               double durationSeconds, BurnAim aim) {
         try {
+            // Idempotency: one burnId executes at most once.
+            if (processedBurnIds.contains(burnId)) {
+                return "Burn уже выполнен (дубликат запроса игнорирован).";
+            }
             // Locate the vessel first (read-only) so we can report delta-v on success.
             FlightLoop current = null;
             for (FlightLoop loop : map.snapshot()) {
@@ -160,10 +187,11 @@ public final class OrbitMapData extends SavedData {
             if (current == null) {
                 return "Выбранный аппарат уже не на орбитальной карте.";
             }
-            // Version check: vessel must not have moved since the client previewed.
-            if (Math.abs(current.vessel().orbit().epochSeconds() - orbitEpoch) > 1.0e-6) {
+            // Revision check: vessel/state must not have been mutated since preview.
+            // Normal map-tick orbit advancement does not change the revision.
+            if (map.revision() != revision) {
                 throw new IllegalStateException(
-                        "Аппарат изменился после превью — burn отменён.");
+                        "Состояние карты изменилось после превью — burn отменён.");
             }
             // Must be a managed orbit-map vessel (not a world entity or station).
             if (current.presence() != FlightPresence.ORBIT_MAP) {
@@ -202,6 +230,7 @@ public final class OrbitMapData extends SavedData {
             if (!updated) {
                 return "Выбранный аппарат уже не на орбитальной карте.";
             }
+            processedBurnIds.add(burnId);
             setDirty();
             return "Burn выполнен: Δv≈"
                     + String.format(Locale.ROOT, "%.1f", trial.deltaVMetersPerSecond())
