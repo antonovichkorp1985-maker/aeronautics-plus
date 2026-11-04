@@ -19,6 +19,10 @@ public final class OrbitMap {
         return revision;
     }
 
+    public void setRevision(long revision) {
+        this.revision = revision;
+    }
+
     public void enter(FlightLoop loop) {
         if (loop == null || loop.presence() != FlightPresence.ORBIT_MAP) {
             throw new IllegalStateException("Only a map vehicle enters the orbit map");

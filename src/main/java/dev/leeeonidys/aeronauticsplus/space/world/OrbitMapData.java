@@ -17,13 +17,14 @@ import dev.leeeonidys.aeronauticsplus.space.core.VesselDynamics;
 import dev.leeeonidys.aeronauticsplus.space.core.VesselState;
 import net.minecraft.world.entity.Entity;
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.saveddata.SavedData;
@@ -32,6 +33,7 @@ import net.minecraft.world.level.saveddata.SavedData;
 public final class OrbitMapData extends SavedData {
     public static final String ID = "aeronauticsplus_orbit_map";
     private static final double STEP_SECONDS = 0.05;
+    private static final int MAX_PROCESSED_BURN_IDS = 512;
 
     /** Map tick step, exposed for tests. */
     public static double stepSeconds() {
@@ -40,7 +42,8 @@ public final class OrbitMapData extends SavedData {
 
     private final OrbitMap map = new OrbitMap();
     private final List<FlightLoop> pendingSpawn = new ArrayList<>();
-    private final Set<String> processedBurnIds = new HashSet<>();
+    /** Burn IDs already executed this session; capped to avoid unbounded growth. */
+    private final Set<String> processedBurnIds = new LinkedHashSet<>();
 
     public static OrbitMapData get(ServerLevel level) {
         return level.getDataStorage().computeIfAbsent(
@@ -79,6 +82,11 @@ public final class OrbitMapData extends SavedData {
             } catch (RuntimeException ignored) {
                 // skip a corrupt map row rather than crash the world
             }
+        }
+        data.map.setRevision(tag.getLong("Revision"));
+        ListTag burned = tag.getList("ProcessedBurnIds", Tag.TAG_STRING);
+        for (int i = 0; i < burned.size(); i++) {
+            data.processedBurnIds.add(burned.getString(i));
         }
         return data;
     }
@@ -231,6 +239,11 @@ public final class OrbitMapData extends SavedData {
                 return "Выбранный аппарат уже не на орбитальной карте.";
             }
             processedBurnIds.add(burnId);
+            // Cap the dedup set: evict the oldest entry when full so it never grows unbounded.
+            if (processedBurnIds.size() > MAX_PROCESSED_BURN_IDS) {
+                String oldest = processedBurnIds.iterator().next();
+                processedBurnIds.remove(oldest);
+            }
             setDirty();
             return "Burn выполнен: Δv≈"
                     + String.format(Locale.ROOT, "%.1f", trial.deltaVMetersPerSecond())
@@ -304,6 +317,12 @@ public final class OrbitMapData extends SavedData {
             list.add(write(loop));
         }
         tag.put("Vessels", list);
+        tag.putLong("Revision", map.revision());
+        ListTag burned = new ListTag();
+        for (String id : processedBurnIds) {
+            burned.add(StringTag.valueOf(id));
+        }
+        tag.put("ProcessedBurnIds", burned);
         return tag;
     }
 

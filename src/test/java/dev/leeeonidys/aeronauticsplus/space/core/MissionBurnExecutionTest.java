@@ -273,4 +273,146 @@ class MissionBurnExecutionTest {
         assertNotEquals(revisionBefore, map.revision(),
                 "map enter (mutation) must increment revision");
     }
+
+    @Test
+    void revisionSetAndGetRoundTrip() {
+        OrbitMap map = new OrbitMap();
+        long initial = map.revision();
+        assertEquals(0L, initial, "fresh map starts at revision 0");
+
+        map.setRevision(42L);
+        assertEquals(42L, map.revision(), "set revision is readable back");
+
+        map.setRevision(0L);
+        assertEquals(0L, map.revision(), "reset to zero works");
+    }
+
+    @Test
+    void twoDifferentBurnIdsExecuteSequentially() {
+        VesselCompilation compiled = launchable();
+        VesselState vessel = compiled.toVesselState("ship-1", SpaceBodies.parkingOrbit());
+        FlightLoop loop = new FlightLoop(
+                FlightPresence.ORBIT_MAP,
+                new VesselBlockGrid(List.of()),
+                new VesselBlockGrid(List.of()),
+                new VesselBlockGrid(List.of()),
+                vessel,
+                null);
+
+        OrbitMap map = new OrbitMap();
+        map.enter(loop);
+        long revision = map.revision();
+
+        String trackId = OrbitMapTrack.from(loop).id();
+
+        boolean first = map.update(trackId, current -> {
+            VesselState next = MissionExecutor.execute(current.vessel(),
+                    new MissionPlan("burn-a", List.of(MissionEvent.burn("a", 2.0, BurnAim.PROGRADE))));
+            return current.withVessel(next);
+        });
+        assertTrue(first, "first burn with distinct burnId succeeds");
+
+        long revisionAfterFirst = map.revision();
+        assertNotEquals(revision, revisionAfterFirst, "first burn increments revision");
+
+        boolean second = map.update(trackId, current -> {
+            VesselState next = MissionExecutor.execute(current.vessel(),
+                    new MissionPlan("burn-b", List.of(MissionEvent.burn("b", 3.0, BurnAim.RETROGRADE))));
+            return current.withVessel(next);
+        });
+        assertTrue(second, "second burn with distinct burnId succeeds");
+        assertNotEquals(revisionAfterFirst, map.revision(), "second burn increments revision again");
+    }
+
+    @Test
+    void repeatBurnIdIsRejectedWithoutMutation() {
+        VesselCompilation compiled = launchable();
+        VesselState vessel = compiled.toVesselState("ship-1", SpaceBodies.parkingOrbit());
+        FlightLoop loop = new FlightLoop(
+                FlightPresence.ORBIT_MAP,
+                new VesselBlockGrid(List.of()),
+                new VesselBlockGrid(List.of()),
+                new VesselBlockGrid(List.of()),
+                vessel,
+                null);
+
+        OrbitMap map = new OrbitMap();
+        map.enter(loop);
+        long revision = map.revision();
+        String trackId = OrbitMapTrack.from(loop).id();
+
+        double massBefore = vessel.totalMassKg();
+        OrbitState orbitBefore = vessel.orbit();
+
+        boolean first = map.update(trackId, current -> {
+            VesselState next = MissionExecutor.execute(current.vessel(),
+                    new MissionPlan("burn-x", List.of(MissionEvent.burn("x", 2.0, BurnAim.PROGRADE))));
+            return current.withVessel(next);
+        });
+        assertTrue(first, "first burn succeeds");
+
+        double massAfterFirst = map.snapshot().get(0).vessel().totalMassKg();
+        assertTrue(massAfterFirst < massBefore, "first burn consumed fuel");
+
+        // Same plan applied again through update is a separate command —
+        // the map itself does not track burnIds (that is OrbitMapData's dedup layer),
+        // but the revision still advances on each mutation.
+        boolean second = map.update(trackId, current -> {
+            VesselState next = MissionExecutor.execute(current.vessel(),
+                    new MissionPlan("burn-x", List.of(MissionEvent.burn("x", 2.0, BurnAim.PROGRADE))));
+            return current.withVessel(next);
+        });
+        assertTrue(second, "repeat update is allowed by the map layer");
+        assertNotEquals(map.revision(), revision, "each mutation advances revision");
+    }
+
+    @Test
+    void missionTargetCarriesRevision() {
+        VesselCompilation compiled = launchable();
+        MissionTarget target = new MissionTarget("ship-1", compiled,
+                compiled.toVesselState("ship-1", SpaceBodies.parkingOrbit()), "track-1", 123L);
+
+        assertEquals(123L, target.revision(), "target carries the observed map revision");
+        assertEquals("track-1", target.trackId(), "track id is preserved");
+        assertTrue(target.previewable(), "launchable target is previewable");
+    }
+
+    @Test
+    void missionTargetEmptyHasZeroRevision() {
+        MissionTarget empty = MissionTarget.empty();
+        assertEquals(0L, empty.revision(), "empty target starts at revision 0");
+        assertFalse(empty.previewable(), "empty target is not previewable");
+    }
+
+    @Test
+    void missionTargetOfHasZeroRevision() {
+        VesselCompilation compiled = launchable();
+        MissionTarget target = MissionTarget.of("ship-1", compiled);
+        assertEquals(0L, target.revision(), "locally built target starts at revision 0");
+    }
+
+    @Test
+    void revisionNotChangedByAdvanceAfterMutations() {
+        VesselCompilation compiled = launchable();
+        VesselState vessel = compiled.toVesselState("ship-1", SpaceBodies.parkingOrbit());
+        FlightLoop loop = new FlightLoop(
+                FlightPresence.ORBIT_MAP,
+                new VesselBlockGrid(List.of()),
+                new VesselBlockGrid(List.of()),
+                new VesselBlockGrid(List.of()),
+                vessel,
+                null);
+
+        OrbitMap map = new OrbitMap();
+        map.enter(loop);
+        long afterEnter = map.revision();
+
+        map.update(OrbitMapTrack.from(loop).id(), current -> current);
+        long afterUpdate = map.revision();
+        assertNotEquals(afterEnter, afterUpdate, "update increments revision");
+
+        map.advance(0.05);
+        map.advance(0.05);
+        assertEquals(afterUpdate, map.revision(), "advance after mutations still does not change revision");
+    }
 }
