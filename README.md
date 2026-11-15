@@ -1,6 +1,6 @@
 # Aeronautics Plus
 
-Авиа-комплектующие для **Create Aeronautics** (MC 1.21.1, NeoForge, Java 21): авиационные пропеллеры (2/3/4 лопасти, крупные диаметры), несущие и рулевые винты, крылья, элероны/рули направления, рули высоты/закрылки и интеграционные крепления под сторонние силовые установки.
+**Aeronautics Plus** is a modpack-specific compatibility and integration mod for Minecraft 1.21.1 / NeoForge / Java 21. It uses Create Aeronautics as one of its physical foundations, but its primary purpose is to make the technology, vehicle, physics, and progression mods in the target custom modpack work together coherently. It is not intended to be a standalone general-purpose aviation mod; its feature set is designed around the modpack’s curated combination of mods and configuration.
 
 Действующие технические и научные документы собраны в
 [`docs/README.md`](docs/README.md); заменённые спецификации и датированные отчёты
@@ -8,26 +8,15 @@
 
 ## Роль в архитектуре сборки
 
-Большой научный мод остаётся авторитетным фундаментом химии, материалов, энергетики и
-прогрессии. **Aeronautics Plus отвечает за совместимость механики и физики аппаратов**:
-он связывает возможности сторонних модов, добавляет недостающие переходники и развивает
-тягу, вращение, роторы, аэродинамические поверхности и движители, не копируя научное
-ядро. Optional-интеграции изолируются от core-кода и не превращаются в обязательные
-зависимости. Подробный контракт и план TerraFirmaCraft:
+Aeronautics Plus is developed for inclusion in the project’s custom modpack, not as a standalone content expansion. The pack combines Create Aeronautics and Sable with a large science/industry foundation, vehicle and propulsion mods, and carefully scoped compatibility bridges (including KubeJS-based pack integrations). **Aeronautics Plus is the glue layer for physical vehicle systems**: it connects compatible APIs and data, fills specific integration gaps, and keeps propulsion, rotors, aerodynamics, and vessel behavior consistent across the pack. It must not duplicate the science mod’s authoritative chemistry, materials, energy systems, or progression. Optional integrations remain isolated so absent mods do not become hard dependencies. Подробный контракт и план TerraFirmaCraft:
 [`docs/architecture/COMPATIBILITY_LAYER.md`](docs/architecture/COMPATIBILITY_LAYER.md).
 
 ## Почему аддон, а не «своё»
 Части Create Aeronautics строятся на публичных (MIT) классах: `BasePropellerBlock` / `BasePropellerBlockEntity` (Sable-API `BlockEntityPropeller`) + `PropellerActorBehaviour` (тяга на корабле) + гиро-подшипник с наклоном вектора тяги (`setTilt/setStrictTilt` — основа вертолётного управления). Мы наследуем их же базовые классы — наши части автоматически дружат с подшипниками, гаечным ключом, пондерами и физикой Sable.
 
-## Дорожная карта (приёмка на каждом этапе)
-| Этап | Что | Приёмка |
-|---|---|---|
-| Э1 | Каркас + CI (этот коммит) | CI зелёный, jar собирается |
-| Э2 | v0.1: прототипный авиационный винт | вращается + тянет корабль CA |
-| Э3 | v0.2.0: семейство винтов (2/3/4 лопасти, дерево/алюминий/сталь, большие диаметры) | 9 новых блоков зарегистрированы через CA BasePropellerBlock; тяга/airflow/radius задаются per-spec и дальше балансируются в тест-мире |
-| Э4 | v0.3: несущий/рулевой винты (циклический/общий шаг через tilt гиро-подшипника) | висение + управление |
-| Э5 | v0.4: крылья, элероны, рули, закрылки (зависит от lift-модели Sable) | стабильный горизонтальный полёт |
-| Э6 | v0.5: реактивная интеграция без дубляжа More Propulsion / Create Propulsion: Simulated (мотогондолы, пилоны, KubeJS/TFMG fuel shim, совместимость с Aeronautics) | сторонние реактивные двигатели корректно ставятся на конструкции CA и используют согласованное топливо |
+## Project direction
+
+The implementation is organized around the target modpack’s integration needs rather than a standalone aircraft feature roadmap. Existing propellers and adapters are an initial, testable integration layer. The wider development direction is to make aircraft, rotorcraft, rockets, and other physical vehicles cooperate with the pack’s chosen systems without re-implementing features already owned by Create Aeronautics, propulsion mods, or the science mod. Each optional integration must be tested both with and without its target mod, then in the actual pack configuration.
 
 ## Приоритет: вертолётные системы без ненужного дублирования
 
@@ -123,7 +112,9 @@ Create Propulsion: Simulated и More Propulsion уже закрывают пол
 ## Текущее состояние
 
 - Стабильный релиз: **v0.2.1** — рецепты и таблицы добычи для всех 10 винтов, проверки целостности ресурсов и первое обновление моделей.
-- Текущий пререлиз: **v0.2.2-test.119** — KSP-подобная карта системы и локальные виды; модульные двигатели с таблицами Isp и карданом; собственные крылья и аэродинамика; стыковка/расстыковка; рефлексивная интеграция с ChemMod; базовые расчёты экипажа и Stage 4A интерфейс (диагностика сборки, миссия, лётный HUD). Stage 4B (`docs/space/MISSION_SCREEN_4B_RU.md`) связывает экран миссии с выбранным аппаратом через `MissionTarget` и запускает только предпросмотр на копии состояния. Δv-планирование пока не исполняет подтверждённый манёвр, а межпланетные перелёты и ручная игровая проверка остаются отдельными задачами.
+- Последний найденный публичный GitHub-пререлиз: **v0.2.2-test.118**. Его прикреплённый JAR назван `aeronauticsplus-0.2.2-test.117.jar`, то есть tag и имя файла не совпадают; проверьте артефакт перед распространением.
+- Текущая разработка **v0.2.2-test.119** включает KSP-подобную карту системы и локальные виды; модульные двигатели с таблицами Isp и карданом; собственные крылья и аэродинамику; стыковку/расстыковку; рефлексивную интеграцию с ChemMod; базовые расчёты экипажа; интерфейсы диагностики сборки, миссии и лётный HUD. Stage 4B (`docs/space/MISSION_SCREEN_4B_RU.md`) связывает экран миссии с выбранным аппаратом через `MissionTarget` и запускает только предпросмотр на копии состояния. Это статус разработки, а не содержимое опубликованного `.118`.
+- Исполнение подтверждённых Δv-манёвров, межпланетные перелёты, балансировка и ручная игровая проверка остаются незавершёнными; целевые интеграции должны проверяться в реальной конфигурации сборки.
 - Начат модульный слой совместимости TerraFirmaCraft 4.2.11: optional-обнаружение и расширяемые теги материалов без жёсткой зависимости от TFC API.
 - Новые модели используют отдельные задний вал, ступицу и обтекатель; 2/3/4-лопастные варианты имеют точную симметричную геометрию.
 - `Переходник вала винта` — настоящий кинетический блок: толстый вход совпадает с валом Create, узкий выход подходит к винту, RPM передаётся по общей оси, а сама муфта вращается вместе с сетью.
