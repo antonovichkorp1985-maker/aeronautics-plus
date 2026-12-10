@@ -2,6 +2,10 @@
 
 **Aeronautics Plus** is a modpack-specific compatibility and integration mod for Minecraft 1.21.1 / NeoForge / Java 21. It uses Create Aeronautics as one of its physical foundations, but its primary purpose is to make the technology, vehicle, physics, and progression mods in the target custom modpack work together coherently. It is not intended to be a standalone general-purpose aviation mod; its feature set is designed around the modpack’s curated combination of mods and configuration.
 
+## Дискорд
+
+Обсуждение, поддержка и анонсы: https://discord.gg/8aaGuc8gt8
+
 Действующие технические и научные документы собраны в
 [`docs/README.md`](docs/README.md); заменённые спецификации и датированные отчёты
 находятся отдельно в `docs/archive/`.
