@@ -43,11 +43,11 @@ dependencies {
     // Ponder (net.createmod.ponder: VirtualBlockEntity и др.), flywheel и Registrate живут
     // JarJar'ом внутри create-jar — CI распаковывает их туда же в libs/.
     compileOnly files('libs/create-aeronautics-inner-1.3.2.jar')
-    compileOnly "maven.modrinth:create:6.0.10+mc1.21.1"
-    compileOnly "maven.modrinth:sable:2.0.5+mc1.21.1"
+    compileOnly files('run/mods/create-1.21.1-6.0.10.jar')
+    compileOnly files('run/mods/sable-2.0.5+mc1.21.1.jar')
     compileOnly fileTree(dir: 'libs', include: ['ponder-*.jar', 'flywheel-*.jar', 'Registrate-*.jar'])
-    testImplementation "org.junit.jupiter:junit-jupiter:5.10.2"
-    testRuntimeOnly "org.junit.platform:junit-platform-launcher:1.10.2"
+    testImplementation "org.junit.jupiter:junit-jupiter:5.11.4"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher:1.11.4"
 }
 
 tasks.withType(JavaCompile).configureEach {
