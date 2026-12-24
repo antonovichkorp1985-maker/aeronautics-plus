@@ -48,6 +48,14 @@ dependencies {
     compileOnly fileTree(dir: 'libs', include: ['ponder-*.jar', 'flywheel-*.jar', 'Registrate-*.jar'])
     testImplementation "org.junit.jupiter:junit-jupiter:5.11.4"
     testRuntimeOnly "org.junit.platform:junit-platform-launcher:1.11.4"
+    if (project.hasProperty('chemmodTestJar')) {
+        project.property('chemmodTestJar').toString().split(';').each { path ->
+            def f = file(path.trim())
+            if (f.exists()) {
+                testRuntimeOnly files(f)
+            }
+        }
+    }
 }
 
 tasks.withType(JavaCompile).configureEach {

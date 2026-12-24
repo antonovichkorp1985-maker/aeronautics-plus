@@ -34,18 +34,16 @@ public final class CompatibilityManager {
     public static void initialize() {
         CreateTrainMount.register();
         if (ModList.get().isLoaded(CHEMMOD_MOD_ID)) {
-            if (ChemAtmosphereHooks.columnPresent()) {
-                AeronauticsPlus.LOGGER.info(
-                        "ChemMod ChemAtmosphere (v1.0.0 edge) present. Geometric ρ/P/T via reflection. "
-                                + "No ChemMod class is imported. Leak field is not this column. "
-                                + "Tank feed is not published; 1 m engine carries integral load.");
-            } else {
-                AeronauticsPlus.LOGGER.info(
-                        "ChemMod loaded without ChemAtmosphere (tank/field only). "
-                                + "Rocket column stays AP ISA. No ChemMod class is imported.");
-            }
+            boolean atm = ChemAtmosphereHooks.columnPresent();
+            boolean fields = ChemFieldHooks.isAvailable();
+            boolean tanks = ChemModTanks.isChemModTankApiPresent();
+            boolean aero = dev.leeeonidys.aeronauticsplus.space.integration.ChemModIntegration.isAerothermalEnginePresent();
+            boolean solar = dev.leeeonidys.aeronauticsplus.space.integration.ChemModIntegration.isSolarIrradianceEnginePresent();
+            AeronauticsPlus.LOGGER.info(
+                    "Fundamental Science (chemmod) detected: atmosphere={}, fieldApi={}, gasTanks={}, aerothermal={}, solarIrradiance={}.",
+                    atm, fields, tanks, aero, solar);
         } else {
-            AeronauticsPlus.LOGGER.debug("ChemMod not detected; rocket column is AP ISA.");
+            AeronauticsPlus.LOGGER.debug("Fundamental Science (chemmod) not detected; standalone AP physics remain active.");
         }
         if (ModList.get().isLoaded(TERRAFIRMACRAFT_MOD_ID)) {
             AeronauticsPlus.LOGGER.info(

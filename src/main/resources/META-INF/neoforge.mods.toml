@@ -32,6 +32,22 @@ Aircraft parts addon for Create Aeronautics. Create Propulsion: Simulated / More
     ordering="AFTER"
     side="BOTH"
 
+[[dependencies.aeronauticsplus]]
+    modId="create"
+    type="required"
+    versionRange="[6.0.0,)"
+    ordering="AFTER"
+    side="BOTH"
+
+# Optional: runtime reflection bridge to ChemMod (BlockMassApi, GasField, ChemAtmosphere, tanks).
+# Aeronautics Plus compiles and runs standalone without ChemMod.
+[[dependencies.aeronauticsplus]]
+    modId="chemmod"
+    type="optional"
+    versionRange="[1.0.0,)"
+    ordering="AFTER"
+    side="BOTH"
+
 # Optional: the core stays loadable without TFC. Compatibility code is guarded by
 # ModList detection and data tags; TFC itself declares Patchouli as required.
 [[dependencies.aeronauticsplus]]

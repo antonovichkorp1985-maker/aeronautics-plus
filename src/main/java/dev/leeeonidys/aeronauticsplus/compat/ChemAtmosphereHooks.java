@@ -2,23 +2,34 @@ package dev.leeeonidys.aeronauticsplus.compat;
 
 import dev.leeeonidys.aeronauticsplus.space.core.Atmosphere;
 import dev.leeeonidys.aeronauticsplus.space.core.OrbitState;
+import dev.leeeonidys.aeronauticsplus.space.integration.ChemModIntegration;
 import net.neoforged.fml.ModList;
 
 /**
- * ChemMod v1.0.0 {@code ChemAtmosphere}: ρ/P/T vs geometric altitude.
- * No ChemMod class is imported — {@code ModList} + reflection, TFC style.
+ * Fundamental Science (ChemMod 2.x) {@code ChemAtmosphere} bridge: ρ/P/T vs geometric altitude,
+ * plus aerothermal stagnation heating via {@link ChemModIntegration#evaluateHypersonicHeating}.
+ *
+ * <p>No ChemMod class is imported — {@code ModList} + reflection, TFC style.
  * Missing class falls back to AP ISA (same numbers as ChemMod {@code Atmosphere.EARTH}).
- * The leak field is not this column.
+ * The leak field is not this column; for 16³ world field snapshots see {@link ChemFieldHooks}.</p>
  */
 public final class ChemAtmosphereHooks {
     private static final String CLASS = "io.github.antonovichkorp.chemmod.gas.ChemAtmosphere";
+    private static final double DEFAULT_NOSE_RADIUS_METERS = 0.5;
+    private static final double DEFAULT_TPS_EMISSIVITY = 0.85;
+    private static final double DEFAULT_COMM_FREQ_HZ = 2.2e9;
 
     private ChemAtmosphereHooks() {
     }
 
     public static boolean columnPresent() {
-        if (!ModList.get().isLoaded(CompatibilityManager.CHEMMOD_MOD_ID)) {
-            return false;
+        try {
+            ModList modList = ModList.get();
+            if (modList != null && !modList.isLoaded(CompatibilityManager.CHEMMOD_MOD_ID)) {
+                return false;
+            }
+        } catch (Throwable ignored) {
+            // Outside FML lifecycle (unit tests): check classpath directly
         }
         try {
             Class.forName(CLASS);
@@ -81,20 +92,37 @@ public final class ChemAtmosphereHooks {
     }
 
     public static double maxQPascals(double velocityMetersPerSecond, double altitudeMetres) {
-        double density = densityKgPerM3(altitudeMetres);
-        double q = 0.5 * density * velocityMetersPerSecond * velocityMetersPerSecond;
-        return q;
+        return dynamicPressurePascals(altitudeMetres, velocityMetersPerSecond);
     }
 
+    /**
+     * Evaluate Sutton–Graves stagnation heat flux (W/m²), radiative equilibrium TPS temperature,
+     * and shock-plasma radio blackout via ChemMod's {@code SupersonicAerothermodynamicsEngine}.
+     */
+    public static ChemModIntegration.HypersonicHeatingSnapshot reentryHeating(
+            double geometricAltitudeMetres,
+            double velocityMetersPerSecond,
+            double noseRadiusMeters) {
+        double density = densityKgPerM3(Math.max(0.0, geometricAltitudeMetres));
+        return ChemModIntegration.evaluateHypersonicHeating(
+                Math.abs(velocityMetersPerSecond),
+                density,
+                noseRadiusMeters,
+                DEFAULT_TPS_EMISSIVITY,
+                DEFAULT_COMM_FREQ_HZ);
+    }
+
+    /**
+     * Convective stagnation heat flux (W/m²) at the default nose radius, backed by
+     * Sutton–Graves physics through ChemMod when present.
+     */
     public static double qDotKelvinPerSecond(double geometricAltitudeMetres, double velocityMetersPerSecond) {
-        double density = densityKgPerM3(geometricAltitudeMetres);
-        double q = 0.5 * density * velocityMetersPerSecond * velocityMetersPerSecond;
         double velocityM = Math.abs(velocityMetersPerSecond);
         if (velocityM < 1.0) {
             return 0.0;
         }
-        double heating = 1.8e-4 * q * velocityM;
-        return heating;
+        return reentryHeating(geometricAltitudeMetres, velocityM, DEFAULT_NOSE_RADIUS_METERS)
+                .convectiveHeatFluxWPerM2();
     }
 
     private static Double invoke(String method, double altitudeMetres) {
@@ -111,7 +139,7 @@ public final class ChemAtmosphereHooks {
                 return number.doubleValue();
             }
         } catch (ReflectiveOperationException ignored) {
-            // ChemMod present but this build has no column edge
+            // ChemMod present but this build lacks the requested method
         }
         return null;
     }
