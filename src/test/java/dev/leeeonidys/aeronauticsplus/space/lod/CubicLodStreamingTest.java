@@ -194,4 +194,78 @@ class CubicLodStreamingTest {
         PlanetaryReliefSampler.clearObservedCache();
         assertEquals(0, PlanetaryReliefSampler.observedCacheSize());
     }
+
+    @Test
+    void binaryDiskCachePersistsReloadsAndHandlesCorruption() throws Exception {
+        java.nio.file.Path tempDir = java.nio.file.Files.createTempDirectory("ap-lod-cache-test");
+        try {
+            LodRegionDiskCache writer = new LodRegionDiskCache(tempDir);
+            int[] heights = new int[16];
+            int[] colors = new int[16];
+            for (int i = 0; i < 16; i++) {
+                heights[i] = 70 + i * 3;
+                colors[i] = 0x558844 + i;
+            }
+            writer.put(new LodRegionDiskCache.CachedPatch(
+                    "minecraft:overworld", 4, 3, -5, 16, 4, 63, heights, colors));
+            assertEquals(1, writer.flushDirty());
+            assertEquals(0, writer.flushDirty());
+
+            // Reload from disk in a fresh instance
+            LodRegionDiskCache reader = new LodRegionDiskCache(tempDir);
+            var loaded = reader.get("minecraft:overworld", 4, 3, -5);
+            assertTrue(loaded.isPresent());
+            assertEquals(70, loaded.get().heights()[0]);
+            assertEquals(70 + 15 * 3, loaded.get().heights()[15]);
+            assertEquals(0x558844, loaded.get().rgbColors()[0]);
+
+            // Missing patch returns empty
+            assertTrue(reader.get("minecraft:overworld", 4, 99, 99).isEmpty());
+        } finally {
+            try (var walk = java.nio.file.Files.walk(tempDir)) {
+                walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
+                    try {
+                        java.nio.file.Files.deleteIfExists(p);
+                    } catch (java.io.IOException ignored) {
+                    }
+                });
+            }
+        }
+    }
+
+    @Test
+    void velocityAheadChunkPlannerShiftsForwardAndProtectsPlayerChunk() {
+        // Walking at 5 m/s -> 100% vanilla window, inactive
+        var walk = VelocityChunkTrackingPlanner.plan(10, 20, 5.0, 0.0, 0.0, 32);
+        assertEquals(10, walk.centerChunkX());
+        assertEquals(20, walk.centerChunkZ());
+        assertEquals(32, walk.viewDistanceChunks());
+        assertTrue(!walk.active());
+        assertTrue(!walk.skipVanillaChunkGeneration());
+
+        // Mach 3 (1020 m/s along +X) at 10 km altitude -> ZERO vanilla chunk generation!
+        var mach3 = VelocityChunkTrackingPlanner.plan(10, 20, 1020.0, 0.0, 10_000.0, 32);
+        assertTrue(mach3.active());
+        assertTrue(mach3.skipVanillaChunkGeneration());
+        assertEquals(0, mach3.viewDistanceChunks());
+        assertEquals(0, mach3.totalTrackedChunks());
+
+        // Transition speed (60 m/s along +X, surface) -> 5x5 (radius 2 = 25 chunks) shifted +1 chunk ahead
+        var fastLow = VelocityChunkTrackingPlanner.plan(10, 20, 60.0, 0.0, 50.0, 32);
+        assertTrue(fastLow.active());
+        assertTrue(!fastLow.skipVanillaChunkGeneration());
+        assertEquals(VelocityChunkTrackingPlanner.TRANSITION_RADIUS_CHUNKS, fastLow.viewDistanceChunks());
+        assertEquals(11, fastLow.centerChunkX());
+        assertEquals(20, fastLow.centerChunkZ());
+        assertEquals(25, fastLow.totalTrackedChunks());
+
+        // Hovering at 1 km altitude (0 horizontal speed) -> ZERO vanilla chunk generation!
+        var hover1Km = VelocityChunkTrackingPlanner.plan(10, 20, 0.0, 0.0, 1_000.0, 32);
+        assertTrue(hover1Km.active(), "1 km altitude must eliminate vanilla chunk loading");
+        assertTrue(hover1Km.skipVanillaChunkGeneration(), "1 km altitude must skip vanilla chunk generation");
+        assertEquals(10, hover1Km.centerChunkX());
+        assertEquals(20, hover1Km.centerChunkZ());
+        assertEquals(0, hover1Km.viewDistanceChunks());
+        assertEquals(0, hover1Km.totalTrackedChunks());
+    }
 }

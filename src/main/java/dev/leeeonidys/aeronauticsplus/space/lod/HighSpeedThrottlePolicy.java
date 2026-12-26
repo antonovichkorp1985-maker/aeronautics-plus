@@ -37,7 +37,7 @@ public final class HighSpeedThrottlePolicy {
 
         int scaled = (effectiveLod == 0)
                 ? serverViewDistanceChunks
-                : Math.max(MIN_SAFE_CHUNK_RADIUS, serverViewDistanceChunks >> Math.min(4, (effectiveLod + 1) / 2));
+                : Math.max(MIN_SAFE_CHUNK_RADIUS, serverViewDistanceChunks >> Math.min(4, effectiveLod));
         int recommended = Math.min(serverViewDistanceChunks, Math.max(MIN_SAFE_CHUNK_RADIUS, scaled));
         return new ThrottleSnapshot(v, h, mach, effectiveLod, recommended, recommended < serverViewDistanceChunks);
     }

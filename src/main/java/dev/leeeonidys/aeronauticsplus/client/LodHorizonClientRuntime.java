@@ -1,101 +1,145 @@
 package dev.leeeonidys.aeronauticsplus.client;
 
+import com.mojang.brigadier.Command;
 import dev.leeeonidys.aeronauticsplus.AeronauticsPlus;
-import dev.leeeonidys.aeronauticsplus.space.core.Vector3d;
-import dev.leeeonidys.aeronauticsplus.space.lod.CubicSectionKey;
-import dev.leeeonidys.aeronauticsplus.space.lod.ParallelLodBatchStreamer;
-import dev.leeeonidys.aeronauticsplus.space.lod.PlanetaryReliefSampler;
-import dev.leeeonidys.aeronauticsplus.space.lod.PredictiveFlightCorridor;
-import dev.leeeonidys.aeronauticsplus.space.lod.VelocityAdaptiveLodPolicy;
+import dev.leeeonidys.aeronauticsplus.space.world.LodVoxelPatchPayload;
 import dev.leeeonidys.aeronauticsplus.space.world.MarsWorld;
 import dev.leeeonidys.aeronauticsplus.space.world.MoonWorld;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.core.BlockPos;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.levelgen.Heightmap;
-import net.minecraft.world.level.material.MapColor;
-import net.minecraft.world.phys.Vec3;
+import net.minecraft.commands.Commands;
+import net.minecraft.network.chat.Component;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 
-import java.util.List;
+import java.util.Collections;
+import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Live client-side runtime driver for the 3D cubic velocity-adaptive predictive LOD streamer.
+ * Client-side store and lifecycle manager for real-world server-sampled voxel LOD patches
+ * ({@link LodVoxelPatchPayload}).
  *
- * <p>Tracks camera/craft position, velocity, and turning acceleration every tick, captures
- * real loaded terrain surfaces (including TerraFirmaCraft mountains, valleys, and oceans)
- * into {@link PlanetaryReliefSampler}, dispatches parallel background batches to
- * {@link ParallelLodBatchStreamer}, and commits finished samples under a bounded per-tick
- * budget. Automatically yields horizon rendering if Distant Horizons or Voxy is installed.</p>
+ * <p>Zero synthetic/fake terrain: only authentic {@code ChunkGenerator} + {@code BiomeSource}
+ * voxel columns streamed from the server are stored and uploaded to the GPU VBO. Automatically
+ * yields if Distant Horizons or Voxy is installed.</p>
  */
 @EventBusSubscriber(modid = AeronauticsPlus.MODID, bus = EventBusSubscriber.Bus.GAME, value = Dist.CLIENT)
 public final class LodHorizonClientRuntime {
-    private static final int SHELL_RADIUS_CUBES = 3;
-    private static final int MAX_COMMITS_PER_TICK = 24;
-    private static final double MIN_WORLD_Y = -11_000.0;
-    private static final double MAX_WORLD_Y = 8_848.0;
+    private static final int MAX_CLIENT_PATCHES = 8_192;
+    private static final double EVICT_DISTANCE_METERS = 52_000.0;
 
-    private static final VelocityAdaptiveLodPolicy POLICY = VelocityAdaptiveLodPolicy.defaultPolicy();
-    private static final PredictiveFlightCorridor CORRIDOR = PredictiveFlightCorridor.defaultCorridor();
+    private static final Map<ClientPatchKey, LodVoxelPatchPayload> PATCHES = new ConcurrentHashMap<>();
+    private static final AtomicLong PATCH_VERSION = new AtomicLong();
 
-    private static volatile ParallelLodBatchStreamer streamer;
+    private static volatile boolean enabled = true;
+    private static volatile String activeDimensionId = "";
     private static volatile String activeBodyId = "earth";
-    private static volatile long activeSeed = 0L;
     private static volatile Boolean externalLodActive;
-    private static Vector3d lastVelocity = Vector3d.ZERO;
-    private static int tickCounter = 0;
 
     private LodHorizonClientRuntime() {
     }
 
-    @SubscribeEvent
-    public static void onClientTick(ClientTickEvent.Post event) {
-        if (isExternalLodRendererActive()) {
+    /** Called on the client thread when a real-world LOD voxel patch arrives from the server. */
+    public static void acceptServerPatch(LodVoxelPatchPayload payload) {
+        if (payload == null || isExternalLodRendererActive()) {
             return;
         }
+        if (!activeDimensionId.isEmpty() && !activeDimensionId.equals(payload.dimensionId())) {
+            return;
+        }
+        if (PATCHES.size() >= MAX_CLIENT_PATCHES) {
+            evictDistantPatches();
+        }
+        ClientPatchKey key = new ClientPatchKey(payload.lodLevel(), payload.patchX(), payload.patchZ());
+        PATCHES.put(key, payload);
+        PATCH_VERSION.incrementAndGet();
+    }
+
+    private static void evictDistantPatches() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null) {
+            return;
+        }
+        double px = mc.player.getX();
+        double pz = mc.player.getZ();
+        double maxDistSq = EVICT_DISTANCE_METERS * EVICT_DISTANCE_METERS;
+        PATCHES.entrySet().removeIf(entry -> {
+            LodVoxelPatchPayload p = entry.getValue();
+            double cx = p.originX() + p.patchSpanMeters() * 0.5;
+            double cz = p.originZ() + p.patchSpanMeters() * 0.5;
+            double dx = cx - px;
+            double dz = cz - pz;
+            return (dx * dx + dz * dz) > maxDistSq;
+        });
+    }
+
+    @SubscribeEvent
+    public static void onClientTick(ClientTickEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
         ClientLevel level = mc.level;
         if (level == null || mc.player == null) {
             return;
         }
-        String bodyId = detectBodyId(level);
-        long seed = level.dimension().location().toString().hashCode();
-        ensureStreamer(bodyId, seed);
-
-        Entity cameraEntity = mc.player.getVehicle() != null ? mc.player.getVehicle() : mc.player;
-        Vec3 p = cameraEntity.position();
-        Vec3 vTick = cameraEntity.getDeltaMovement();
-        Vector3d pos = new Vector3d(p.x, p.y, p.z);
-        Vector3d vel = new Vector3d(vTick.x * 20.0, vTick.y * 20.0, vTick.z * 20.0);
-        Vector3d accel = vel.subtract(lastVelocity).multiply(20.0);
-        lastVelocity = vel;
-
-        // Observe real loaded world surface (TFC / modded terrain) in a tiny O(1) probe per tick
-        sampleRealLoadedSurface(level, (int) Math.floor(p.x), (int) Math.floor(p.z));
-
-        ParallelLodBatchStreamer current = streamer;
-        if (current == null) {
-            return;
+        String dimId = level.dimension().location().toString();
+        if (!dimId.equals(activeDimensionId)) {
+            PATCHES.clear();
+            PATCH_VERSION.incrementAndGet();
+            LodHorizonRenderer.releaseGpuBuffer();
+            activeDimensionId = dimId;
+            activeBodyId = detectBodyId(level);
         }
-        if ((tickCounter++ & 1) == 0) {
-            List<CubicSectionKey> desired = POLICY.buildPredictiveStreamingSet(
-                    pos, vel, accel, CORRIDOR, SHELL_RADIUS_CUBES, MIN_WORLD_Y, MAX_WORLD_Y);
-            current.scheduleBatches(desired);
-        }
-        current.commitBudget(MAX_COMMITS_PER_TICK);
     }
 
     @SubscribeEvent
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
         shutdown();
+    }
+
+    @SubscribeEvent
+    public static void onRegisterClientCommands(RegisterClientCommandsEvent event) {
+        event.getDispatcher().register(Commands.literal("aplod")
+                .then(Commands.literal("on").executes(ctx -> {
+                    setEnabled(true);
+                    ctx.getSource().sendSuccess(() -> Component.literal("Aeronautics Plus Voxel LOD: ON"), false);
+                    return Command.SINGLE_SUCCESS;
+                }))
+                .then(Commands.literal("off").executes(ctx -> {
+                    setEnabled(false);
+                    ctx.getSource().sendSuccess(() -> Component.literal("Aeronautics Plus Voxel LOD: OFF"), false);
+                    return Command.SINGLE_SUCCESS;
+                }))
+                .then(Commands.literal("status").executes(ctx -> {
+                    String msg = String.format(Locale.ROOT,
+                            "AP Voxel LOD: %s | dim=%s | patches=%d | regions=%d (drawn=%d) | GPU quads=%d | extLOD=%s",
+                            enabled ? "ON" : "OFF",
+                            activeDimensionId,
+                            PATCHES.size(),
+                            LodHorizonRenderer.uploadedRegionCount(),
+                            LodHorizonRenderer.lastDrawnRegionCount(),
+                            LodHorizonRenderer.uploadedQuadCount(),
+                            isExternalLodRendererActive());
+                    ctx.getSource().sendSuccess(() -> Component.literal(msg), false);
+                    return Command.SINGLE_SUCCESS;
+                })));
+    }
+
+    public static boolean isEnabled() {
+        return enabled;
+    }
+
+    public static void setEnabled(boolean value) {
+        enabled = value;
+        if (!value) {
+            LodHorizonRenderer.releaseGpuBuffer();
+        }
     }
 
     /** True when Distant Horizons or Voxy is loaded so we yield horizon drawing cleanly. */
@@ -117,69 +161,27 @@ public final class LodHorizonClientRuntime {
         return found;
     }
 
-    public static Map<CubicSectionKey, ParallelLodBatchStreamer.CubicLodSample> committedSamples() {
-        ParallelLodBatchStreamer current = streamer;
-        return current != null ? current.committedSamples() : Map.of();
+    public static Map<ClientPatchKey, LodVoxelPatchPayload> patches() {
+        return Collections.unmodifiableMap(PATCHES);
     }
 
-    public static long commitVersion() {
-        ParallelLodBatchStreamer current = streamer;
-        return current != null ? current.commitVersion() : 0L;
+    public static long patchVersion() {
+        return PATCH_VERSION.get();
+    }
+
+    public static String activeDimensionId() {
+        return activeDimensionId;
     }
 
     public static String activeBodyId() {
         return activeBodyId;
     }
 
-    public static long activeSeed() {
-        return activeSeed;
-    }
-
     public static void shutdown() {
-        ParallelLodBatchStreamer current = streamer;
-        streamer = null;
-        lastVelocity = Vector3d.ZERO;
-        PlanetaryReliefSampler.clearObservedCache();
+        PATCHES.clear();
+        PATCH_VERSION.incrementAndGet();
+        activeDimensionId = "";
         LodHorizonRenderer.releaseGpuBuffer();
-        if (current != null) {
-            current.close();
-        }
-    }
-
-    private static void ensureStreamer(String bodyId, long seed) {
-        if (streamer != null && bodyId.equals(activeBodyId) && seed == activeSeed) {
-            return;
-        }
-        shutdown();
-        activeBodyId = bodyId;
-        activeSeed = seed;
-        int workers = Math.max(2, Runtime.getRuntime().availableProcessors() / 2);
-        streamer = new ParallelLodBatchStreamer(
-                workers, 16, key -> PlanetaryReliefSampler.generateCubicSample(bodyId, seed, key));
-    }
-
-    private static void sampleRealLoadedSurface(ClientLevel level, int px, int pz) {
-        // Sample center + one rotating offset within loaded chunks to capture TFC / modded heights
-        int step = (tickCounter % 4) * 32;
-        int sx = px + (((tickCounter & 4) == 0) ? step : -step);
-        int sz = pz + (((tickCounter & 8) == 0) ? step : -step);
-        if (!level.hasChunkAt(new BlockPos(sx, 0, sz))) {
-            return;
-        }
-        int surfaceY = level.getHeight(Heightmap.Types.WORLD_SURFACE, sx, sz);
-        if (surfaceY <= level.getMinBuildHeight()) {
-            return;
-        }
-        BlockPos topPos = new BlockPos(sx, surfaceY - 1, sz);
-        BlockState state = level.getBlockState(topPos);
-        MapColor mapColor = state.getMapColor(level, topPos);
-        int rgb = mapColor.col;
-        float r = ((rgb >> 16) & 0xFF) / 255.0f;
-        float g = ((rgb >> 8) & 0xFF) / 255.0f;
-        float b = (rgb & 0xFF) / 255.0f;
-        boolean submerged = !state.getFluidState().isEmpty();
-        PlanetaryReliefSampler.recordObservedSurface(
-                sx, sz, new PlanetaryReliefSampler.ReliefSample(surfaceY, r, g, b, submerged));
     }
 
     private static String detectBodyId(ClientLevel level) {
@@ -190,5 +192,8 @@ public final class LodHorizonClientRuntime {
             return "mars";
         }
         return "earth";
+    }
+
+    public record ClientPatchKey(int lodLevel, int patchX, int patchZ) {
     }
 }
