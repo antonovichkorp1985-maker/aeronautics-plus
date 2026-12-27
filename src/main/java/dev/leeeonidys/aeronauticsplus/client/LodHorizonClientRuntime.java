@@ -61,6 +61,7 @@ public final class LodHorizonClientRuntime {
         ClientPatchKey key = new ClientPatchKey(payload.lodLevel(), payload.patchX(), payload.patchZ());
         PATCHES.put(key, payload);
         PATCH_VERSION.incrementAndGet();
+        LodHorizonRenderer.markPatchDirty(payload);
     }
 
     private static void evictDistantPatches() {
@@ -71,14 +72,19 @@ public final class LodHorizonClientRuntime {
         double px = mc.player.getX();
         double pz = mc.player.getZ();
         double maxDistSq = EVICT_DISTANCE_METERS * EVICT_DISTANCE_METERS;
-        PATCHES.entrySet().removeIf(entry -> {
+        var it = PATCHES.entrySet().iterator();
+        while (it.hasNext()) {
+            var entry = it.next();
             LodVoxelPatchPayload p = entry.getValue();
             double cx = p.originX() + p.patchSpanMeters() * 0.5;
             double cz = p.originZ() + p.patchSpanMeters() * 0.5;
             double dx = cx - px;
             double dz = cz - pz;
-            return (dx * dx + dz * dz) > maxDistSq;
-        });
+            if ((dx * dx + dz * dz) > maxDistSq) {
+                it.remove();
+                LodHorizonRenderer.markPatchDirty(p);
+            }
+        }
     }
 
     @SubscribeEvent
@@ -117,14 +123,24 @@ public final class LodHorizonClientRuntime {
                     return Command.SINGLE_SUCCESS;
                 }))
                 .then(Commands.literal("status").executes(ctx -> {
+                    var q = LodHorizonRenderer.queueStats();
+                    double pendingMiB = q.pendingBytes() / (1024.0 * 1024.0);
+                    double vramMiB = LodHorizonRenderer.estimatedVramBytes() / (1024.0 * 1024.0);
                     String msg = String.format(Locale.ROOT,
-                            "AP Voxel LOD: %s | dim=%s | patches=%d | regions=%d (drawn=%d) | GPU quads=%d | extLOD=%s",
+                            "AP Voxel LOD: %s | dim=%s | patches=%d | regions=%d (drawn=%d) | GPU quads=%d (VRAM~%.2f MiB) | queue: ready=%d (%.2f MiB) inFlight=%d dirty=%d replaced=%d stale=%d | extLOD=%s",
                             enabled ? "ON" : "OFF",
                             activeDimensionId,
                             PATCHES.size(),
                             LodHorizonRenderer.uploadedRegionCount(),
                             LodHorizonRenderer.lastDrawnRegionCount(),
                             LodHorizonRenderer.uploadedQuadCount(),
+                            vramMiB,
+                            q.readyMeshes(),
+                            pendingMiB,
+                            q.inFlightTasks(),
+                            q.dirtyRegions(),
+                            q.replacedCount(),
+                            q.staleDroppedCount(),
                             isExternalLodRendererActive());
                     ctx.getSource().sendSuccess(() -> Component.literal(msg), false);
                     return Command.SINGLE_SUCCESS;
