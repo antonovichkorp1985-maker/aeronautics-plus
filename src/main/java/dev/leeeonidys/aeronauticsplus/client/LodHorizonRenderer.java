@@ -62,7 +62,7 @@ import java.util.concurrent.Executors;
  */
 @EventBusSubscriber(modid = AeronauticsPlus.MODID, bus = EventBusSubscriber.Bus.GAME, value = Dist.CLIENT)
 public final class LodHorizonRenderer {
-    private static final float LOD_NEAR_PLANE = 8.0f;
+    private static final float LOD_NEAR_PLANE = 64.0f;
     private static final float LOD_FAR_PLANE = 180_000.0f;
     private static final int MAX_SKIRT_DEPTH_METERS = 18;
     private static final int REGION_SHIFT = 2; // 4x4 patches per GPU VBO region
@@ -102,6 +102,23 @@ public final class LodHorizonRenderer {
     private static volatile long totalUploadedVramBytes = 0L;
     private static volatile int lastDrawnRegions = 0;
     private static boolean loggedFirstVbo = false;
+
+    // Lightweight per-frame telemetry for /aplod status diagnostics
+    private static final int[] LAST_DRAWN_BY_LOD = new int[9];
+    private static final int[] LAST_CULLED_BY_LOD = new int[9];
+    private static final Map<RegionKey, Boolean> LAST_FRUSTUM_VIS = new ConcurrentHashMap<>();
+    private static volatile double lastCamX = Double.NaN;
+    private static volatile double lastCamY = Double.NaN;
+    private static volatile double lastCamZ = Double.NaN;
+    private static volatile double lastLookX = 0.0;
+    private static volatile double lastLookZ = 1.0;
+    private static volatile int lastSeaLevel = 63;
+    private static volatile int lastBaseLod = -1;
+    private static volatile int lastRenderDistChunks = 0;
+    private static volatile float lastVanillaNear = 0.0f;
+    private static volatile float lastVanillaFar = 0.0f;
+    private static volatile float lastFogStartBefore = 0.0f;
+    private static volatile float lastFogEndBefore = 0.0f;
 
     private static boolean irisChecked = false;
     private static Object irisApiInstance;
@@ -215,13 +232,34 @@ public final class LodHorizonRenderer {
             return;
         }
 
-        Matrix4f extendedProj = extendProjectionFarPlane(event.getProjectionMatrix(), LOD_NEAR_PLANE, LOD_FAR_PLANE);
+        Matrix4f baseProj = event.getProjectionMatrix();
+        Matrix4f extendedProj = extendProjectionFarPlane(baseProj, LOD_NEAR_PLANE, LOD_FAR_PLANE);
         float skyLight = Math.max(0.22f, Math.min(1.0f, 1.0f - (mc.level.getSkyDarken() / 12.0f)));
         float clarity = altitudeClarityFactor(camAlt);
 
         float savedFogStart = RenderSystem.getShaderFogStart();
         float savedFogEnd = RenderSystem.getShaderFogEnd();
         int renderDist = mc.options != null ? mc.options.getEffectiveRenderDistance() : 16;
+
+        // Capture lightweight diagnostic telemetry for /aplod status
+        lastCamX = camPos.x;
+        lastCamY = camPos.y;
+        lastCamZ = camPos.z;
+        var look = camera.getLookVector();
+        lastLookX = look.x();
+        lastLookZ = look.z();
+        lastSeaLevel = mc.level.getSeaLevel();
+        lastBaseLod = baseLod;
+        lastRenderDistChunks = renderDist;
+        lastFogStartBefore = savedFogStart;
+        lastFogEndBefore = savedFogEnd;
+        float m22 = baseProj.m22();
+        float m32 = baseProj.m32();
+        if (Math.abs(m22 - 1.0f) > 1e-6f && Math.abs(m22 + 1.0f) > 1e-6f) {
+            lastVanillaNear = m32 / (m22 - 1.0f);
+            lastVanillaFar = m32 / (m22 + 1.0f);
+        }
+
         LodAltitudeProfile.FogPlanes fog = LodAltitudeProfile.computeTerrainFog(camAlt, renderDist, clarity);
         RenderSystem.setShaderFogStart(fog.nearMeters());
         RenderSystem.setShaderFogEnd(fog.farMeters());
@@ -232,18 +270,35 @@ public final class LodHorizonRenderer {
         RenderSystem.disableCull();
         RenderSystem.disableBlend();
         RenderSystem.setShaderColor(skyLight, skyLight, skyLight, 1.0f);
-        GL11.glDepthRange(0.99993, 0.999995);
 
-        Frustum frustum = event.getFrustum();
+        // Build LOD frustum using extendedProj (180 km far plane) instead of vanilla's 2 km frustum,
+        // which was culling nearly all L6/L7/L8 horizon regions!
+        Frustum frustum = new Frustum(event.getModelViewMatrix(), extendedProj);
+        frustum.prepare(camPos.x, camPos.y, camPos.z);
+        int[] drawnByLod = new int[9];
+        int[] culledByLod = new int[9];
         int drawn = 0;
-        for (GpuRegionVbo region : GPU_REGIONS.values()) {
+
+        // Pass 1: coarse & continuous fallback sheet (LOD 5..8) in back depth slice [0.99995, 0.999995].
+        // Guarantees 100% gap-free ground/ocean right up to vanilla chunks even while finer LOD 3/4 streams in.
+        GL11.glDepthRange(0.99995, 0.999995);
+        for (Map.Entry<RegionKey, GpuRegionVbo> entry : GPU_REGIONS.entrySet()) {
+            int lod = entry.getKey().lodLevel();
+            if (lod < ServerWorldLodGenerator.FALLBACK_LOD_LEVEL) {
+                continue;
+            }
+            GpuRegionVbo region = entry.getValue();
             if (region.quadCount <= 0 || region.vbo == null) {
                 continue;
             }
-            if (frustum != null && !frustum.isVisible(region.worldBounds)) {
+            boolean visible = (frustum == null) || frustum.isVisible(region.worldBounds);
+            LAST_FRUSTUM_VIS.put(entry.getKey(), visible);
+            if (!visible) {
+                if (lod >= 0 && lod < culledByLod.length) {
+                    culledByLod[lod]++;
+                }
                 continue;
             }
-            // Region VBO vertices have exact world Y (anchorY == 0), so -camPos.y tracks descent instantaneously!
             Matrix4f mv = new Matrix4f(event.getModelViewMatrix());
             mv.translate(
                     (float) (region.anchorX - camPos.x),
@@ -252,9 +307,47 @@ public final class LodHorizonRenderer {
             region.vbo.bind();
             region.vbo.drawWithShader(mv, extendedProj, shader);
             drawn++;
+            if (lod >= 0 && lod < drawnByLod.length) {
+                drawnByLod[lod]++;
+            }
+        }
+
+        // Pass 2: fine near-field LOD (LOD 3..4) in front depth slice [0.99991, 0.99995].
+        // Strictly behind loaded vanilla chunks (<= 0.999902 at 512 m) and strictly in front of LOD 5 fallback.
+        GL11.glDepthRange(0.99991, 0.99995);
+        for (Map.Entry<RegionKey, GpuRegionVbo> entry : GPU_REGIONS.entrySet()) {
+            int lod = entry.getKey().lodLevel();
+            if (lod >= ServerWorldLodGenerator.FALLBACK_LOD_LEVEL) {
+                continue;
+            }
+            GpuRegionVbo region = entry.getValue();
+            if (region.quadCount <= 0 || region.vbo == null) {
+                continue;
+            }
+            boolean visible = (frustum == null) || frustum.isVisible(region.worldBounds);
+            LAST_FRUSTUM_VIS.put(entry.getKey(), visible);
+            if (!visible) {
+                if (lod >= 0 && lod < culledByLod.length) {
+                    culledByLod[lod]++;
+                }
+                continue;
+            }
+            Matrix4f mv = new Matrix4f(event.getModelViewMatrix());
+            mv.translate(
+                    (float) (region.anchorX - camPos.x),
+                    (float) (-camPos.y),
+                    (float) (region.anchorZ - camPos.z));
+            region.vbo.bind();
+            region.vbo.drawWithShader(mv, extendedProj, shader);
+            drawn++;
+            if (lod >= 0 && lod < drawnByLod.length) {
+                drawnByLod[lod]++;
+            }
         }
         VertexBuffer.unbind();
         lastDrawnRegions = drawn;
+        System.arraycopy(drawnByLod, 0, LAST_DRAWN_BY_LOD, 0, drawnByLod.length);
+        System.arraycopy(culledByLod, 0, LAST_CULLED_BY_LOD, 0, culledByLod.length);
 
         GL11.glDepthRange(0.0, 1.0);
         RenderSystem.enableCull();
@@ -283,21 +376,88 @@ public final class LodHorizonRenderer {
         return MESH_QUEUE.stats();
     }
 
-    /** Mark only the region(s) affected by an incoming or evicted patch as dirty. */
+    /** Full diagnostic breakdown for /aplod status (also logged to latest.log). */
+    public static String formatDetailedDiagnostics(
+            Map<LodHorizonClientRuntime.ClientPatchKey, LodVoxelPatchPayload> patches) {
+        int[] patchByLod = new int[9];
+        for (LodHorizonClientRuntime.ClientPatchKey pk : patches.keySet()) {
+            int l = pk.lodLevel();
+            if (l >= 0 && l < patchByLod.length) {
+                patchByLod[l]++;
+            }
+        }
+        int[] gpuByLod = new int[9];
+        for (RegionKey rk : GPU_REGIONS.keySet()) {
+            int l = rk.lodLevel();
+            if (l >= 0 && l < gpuByLod.length) {
+                gpuByLod[l]++;
+            }
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append(String.format(java.util.Locale.ROOT,
+                "cam=(%.1f,%.1f,%.1f) sea=%d baseLod=%d snap=(%.0f,%.0f) rd=%d proj=[%.3f..%.1f] fogBefore=[%.1f..%.1f]",
+                lastCamX, lastCamY, lastCamZ, lastSeaLevel, lastBaseLod,
+                scheduledSnapX, scheduledSnapZ, lastRenderDistChunks,
+                lastVanillaNear, lastVanillaFar, lastFogStartBefore, lastFogEndBefore));
+        sb.append("\nTiers (patches/gpu/drawn/culled):");
+        for (int l = 3; l <= 8; l++) {
+            sb.append(String.format(java.util.Locale.ROOT,
+                    " L%d=%d/%d/%d/%d", l, patchByLod[l], gpuByLod[l], LAST_DRAWN_BY_LOD[l], LAST_CULLED_BY_LOD[l]));
+        }
+        if (Double.isFinite(lastCamX) && Double.isFinite(lastCamZ)) {
+            double lookHoriz = Math.hypot(lastLookX, lastLookZ);
+            double dx = lookHoriz > 1e-4 ? lastLookX / lookHoriz : 1.0;
+            double dz = lookHoriz > 1e-4 ? lastLookZ / lookHoriz : 0.0;
+            double aheadX = lastCamX + dx * 550.0;
+            double aheadZ = lastCamZ + dz * 550.0;
+            sb.append("\nProbe@self: ")
+                    .append(probePoint(3, lastCamX, lastCamZ, patches)).append(" | ")
+                    .append(probePoint(5, lastCamX, lastCamZ, patches));
+            sb.append("\nProbe@+550m: ")
+                    .append(probePoint(3, aheadX, aheadZ, patches)).append(" | ")
+                    .append(probePoint(5, aheadX, aheadZ, patches));
+        }
+        return sb.toString();
+    }
+
+    private static String probePoint(
+            int lod,
+            double wx,
+            double wz,
+            Map<LodHorizonClientRuntime.ClientPatchKey, LodVoxelPatchPayload> patches) {
+        int span = ServerWorldLodGenerator.PATCH_GRID_SIZE * (1 << lod);
+        int px = Math.floorDiv((int) Math.floor(wx), span);
+        int pz = Math.floorDiv((int) Math.floor(wz), span);
+        RegionKey rk = new RegionKey(lod, px >> REGION_SHIFT, pz >> REGION_SHIFT);
+        int basePx = rk.rx() << REGION_SHIFT;
+        int basePz = rk.rz() << REGION_SHIFT;
+        int patchCnt = 0;
+        for (int ix = 0; ix < REGION_PATCHES_SIDE; ix++) {
+            for (int iz = 0; iz < REGION_PATCHES_SIDE; iz++) {
+                if (patches.containsKey(new LodHorizonClientRuntime.ClientPatchKey(lod, basePx + ix, basePz + iz))) {
+                    patchCnt++;
+                }
+            }
+        }
+        GpuRegionVbo vbo = GPU_REGIONS.get(rk);
+        Boolean vis = LAST_FRUSTUM_VIS.get(rk);
+        if (vbo == null) {
+            return String.format(java.util.Locale.ROOT,
+                    "L%d r(%d,%d) p=%d/16 gpu=NO", lod, rk.rx(), rk.rz(), patchCnt);
+        }
+        return String.format(java.util.Locale.ROOT,
+                "L%d r(%d,%d) p=%d/16 quads=%d vis=%s y=[%.0f..%.0f]",
+                lod, rk.rx(), rk.rz(), patchCnt, vbo.quadCount, vis,
+                vbo.worldBounds.minY, vbo.worldBounds.maxY);
+    }
+
+    /** Mark only the region affected by an incoming or evicted patch as dirty. */
     public static void markPatchDirty(LodVoxelPatchPayload payload) {
         if (payload == null) {
             return;
         }
         int lod = payload.lodLevel();
         MESH_QUEUE.markDirty(new RegionKey(lod, payload.patchX() >> REGION_SHIFT, payload.patchZ() >> REGION_SHIFT));
-        if (lod < ServerWorldLodGenerator.FALLBACK_LOD_LEVEL) {
-            int fbRegionSpan = REGION_PATCHES_SIDE
-                    * ServerWorldLodGenerator.PATCH_GRID_SIZE
-                    * (1 << ServerWorldLodGenerator.FALLBACK_LOD_LEVEL);
-            int fbRx = Math.floorDiv(payload.originX(), fbRegionSpan);
-            int fbRz = Math.floorDiv(payload.originZ(), fbRegionSpan);
-            MESH_QUEUE.markDirty(new RegionKey(ServerWorldLodGenerator.FALLBACK_LOD_LEVEL, fbRx, fbRz));
-        }
     }
 
     public static void releaseGpuBuffer() {
@@ -308,6 +468,7 @@ public final class LodHorizonRenderer {
             }
         }
         GPU_REGIONS.clear();
+        LAST_FRUSTUM_VIS.clear();
         scheduledDimId = "";
         scheduledBaseLod = -1;
         scheduledSnapX = Double.NaN;
@@ -470,14 +631,15 @@ public final class LodHorizonRenderer {
                     double x1 = x0 + cell;
                     double cx = x0 + 0.5 * cell;
 
-                    // Strict grid-aligned square bounds; if a finer patch hasn't arrived yet, FALLBACK_LOD_LEVEL fills the gap!
+                    // Strict grid-aligned square bounds; FALLBACK_LOD_LEVEL always stays continuous from 0 m to outerHalf
+                    // (rendered in the back depth slice so finer LOD 3/4 cleanly wins in front with zero gaps or z-fighting).
                     double boxDist = Math.max(Math.abs(cx - snapX), Math.abs(cz - snapZ));
                     if (boxDist >= outerHalf) {
                         continue;
                     }
                     boolean fallbackFill = false;
                     if (boxDist < innerHalf) {
-                        if (!isFallbackLayer || hasFinerPatchCovering(presentPatches, baseLod, lod, cx, cz, snapX, snapZ)) {
+                        if (!isFallbackLayer) {
                             continue;
                         }
                         fallbackFill = true;
@@ -571,41 +733,11 @@ public final class LodHorizonRenderer {
             }
         }
 
+        double padXZ = ServerWorldLodGenerator.PATCH_GRID_SIZE * (1 << lod);
         AABB bounds = (quads > 0)
-                ? new AABB(minX, minY, minZ, maxX, maxY, maxZ)
+                ? new AABB(minX - padXZ, minY - 32.0, minZ - padXZ, maxX + padXZ, maxY + 32.0, maxZ + padXZ)
                 : new AABB(anchorX, 0, anchorZ, anchorX + 1, 1, anchorZ + 1);
         return new AsyncRegionMesh(regionKey, bounds, anchorX, anchorZ, xyz.toArray(), rgb.toArray(), quads);
-    }
-
-    /**
-     * Check whether a finer LOD region covering {@code (cx, cz)} is ALREADY uploaded in
-     * {@link #GPU_REGIONS}. Prevents {@code FALLBACK_LOD_LEVEL} from carving a gap before the
-     * finer VBO is actually ready on the GPU.
-     */
-    private static boolean hasFinerPatchCovering(
-            Map<LodHorizonClientRuntime.ClientPatchKey, LodVoxelPatchPayload> presentPatches,
-            int baseLod,
-            int fallbackLod,
-            double cx,
-            double cz,
-            double snapX,
-            double snapZ) {
-        double boxDist = Math.max(Math.abs(cx - snapX), Math.abs(cz - snapZ));
-        for (int finer = baseLod; finer < fallbackLod; finer++) {
-            double fMin = ServerWorldLodGenerator.squareInnerHalfExtentMeters(finer, baseLod);
-            double fMax = ServerWorldLodGenerator.squareOuterHalfExtentMeters(finer);
-            if (boxDist >= fMin && boxDist < fMax) {
-                int span = ServerWorldLodGenerator.PATCH_GRID_SIZE * (1 << finer);
-                int px = Math.floorDiv((int) Math.floor(cx), span);
-                int pz = Math.floorDiv((int) Math.floor(cz), span);
-                if (!presentPatches.containsKey(new LodHorizonClientRuntime.ClientPatchKey(finer, px, pz))) {
-                    return false;
-                }
-                GpuRegionVbo finerVbo = GPU_REGIONS.get(new RegionKey(finer, px >> REGION_SHIFT, pz >> REGION_SHIFT));
-                return finerVbo != null && finerVbo.quadCount > 0;
-            }
-        }
-        return false;
     }
 
     private static void drainReadyMeshes() {
@@ -664,16 +796,6 @@ public final class LodHorizonRenderer {
                     vbo, meshData.worldBounds, meshData.anchorX, meshData.anchorZ, meshData.quadCount, vramBytes));
             totalUploadedQuads += meshData.quadCount;
             totalUploadedVramBytes += vramBytes;
-
-            // Once a finer region is live on GPU, let its overlapping fallback region trim redundant quads
-            if (meshData.key.lodLevel() < ServerWorldLodGenerator.FALLBACK_LOD_LEVEL) {
-                int fbSpan = REGION_PATCHES_SIDE
-                        * ServerWorldLodGenerator.PATCH_GRID_SIZE
-                        * (1 << ServerWorldLodGenerator.FALLBACK_LOD_LEVEL);
-                int fbRx = Math.floorDiv((int) Math.floor(meshData.anchorX), fbSpan);
-                int fbRz = Math.floorDiv((int) Math.floor(meshData.anchorZ), fbSpan);
-                MESH_QUEUE.markDirty(new RegionKey(ServerWorldLodGenerator.FALLBACK_LOD_LEVEL, fbRx, fbRz));
-            }
 
             if (!loggedFirstVbo) {
                 loggedFirstVbo = true;

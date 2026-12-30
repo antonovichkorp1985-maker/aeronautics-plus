@@ -20,6 +20,7 @@ import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -200,6 +201,22 @@ public final class ServerWorldLodGenerator {
             } else if (IN_FLIGHT.size() < MAX_IN_FLIGHT_PATCHES && IN_FLIGHT.add(c.key)) {
                 schedulePatchGeneration(level, c.key);
             }
+        }
+    }
+
+    @SubscribeEvent
+    public static void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() != null) {
+            SENT_TO_PLAYER.remove(event.getEntity().getUUID());
+            LAST_PLAYER_VEL.remove(event.getEntity().getUUID());
+        }
+    }
+
+    @SubscribeEvent
+    public static void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
+        if (event.getEntity() != null) {
+            SENT_TO_PLAYER.remove(event.getEntity().getUUID());
+            LAST_PLAYER_VEL.remove(event.getEntity().getUUID());
         }
     }
 

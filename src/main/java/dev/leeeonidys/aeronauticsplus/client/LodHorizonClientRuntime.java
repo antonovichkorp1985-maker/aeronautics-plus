@@ -96,9 +96,16 @@ public final class LodHorizonClientRuntime {
         }
         String dimId = level.dimension().location().toString();
         if (!dimId.equals(activeDimensionId)) {
-            PATCHES.clear();
-            PATCH_VERSION.incrementAndGet();
-            LodHorizonRenderer.releaseGpuBuffer();
+            if (!activeDimensionId.isEmpty()) {
+                // Genuine dimension switch (e.g. Overworld -> Moon): discard previous dimension data
+                PATCHES.clear();
+                PATCH_VERSION.incrementAndGet();
+                LodHorizonRenderer.releaseGpuBuffer();
+            } else {
+                // First client tick after login: preserve patches that already arrived for this dimension!
+                PATCHES.entrySet().removeIf(entry -> !dimId.equals(entry.getValue().dimensionId()));
+                PATCH_VERSION.incrementAndGet();
+            }
             activeDimensionId = dimId;
             activeBodyId = detectBodyId(level);
         }
@@ -126,7 +133,7 @@ public final class LodHorizonClientRuntime {
                     var q = LodHorizonRenderer.queueStats();
                     double pendingMiB = q.pendingBytes() / (1024.0 * 1024.0);
                     double vramMiB = LodHorizonRenderer.estimatedVramBytes() / (1024.0 * 1024.0);
-                    String msg = String.format(Locale.ROOT,
+                    String header = String.format(Locale.ROOT,
                             "AP Voxel LOD: %s | dim=%s | patches=%d | regions=%d (drawn=%d) | GPU quads=%d (VRAM~%.2f MiB) | queue: ready=%d (%.2f MiB) inFlight=%d dirty=%d replaced=%d stale=%d | extLOD=%s",
                             enabled ? "ON" : "OFF",
                             activeDimensionId,
@@ -142,7 +149,12 @@ public final class LodHorizonClientRuntime {
                             q.replacedCount(),
                             q.staleDroppedCount(),
                             isExternalLodRendererActive());
-                    ctx.getSource().sendSuccess(() -> Component.literal(msg), false);
+                    String detail = LodHorizonRenderer.formatDetailedDiagnostics(PATCHES);
+                    AeronauticsPlus.LOGGER.info("AP LOD DIAG:\n{}\n{}", header, detail);
+                    ctx.getSource().sendSuccess(() -> Component.literal(header), false);
+                    for (String line : detail.split("\n")) {
+                        ctx.getSource().sendSuccess(() -> Component.literal(line), false);
+                    }
                     return Command.SINGLE_SUCCESS;
                 })));
     }

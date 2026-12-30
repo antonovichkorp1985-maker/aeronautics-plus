@@ -217,6 +217,111 @@ public final class ChemModIntegration {
         }
     }
 
+    /**
+     * Speed of sound a(h) in m/s at geometric altitude, delegating to ChemMod's
+     * {@code SupersonicAerothermodynamicsEngine.standardAtmosphere} when present.
+     */
+    public static double speedOfSoundMPerS(double altitudeMeters) {
+        double h = Math.max(0.0, altitudeMeters);
+        if (isAerothermalEnginePresent()) {
+            try {
+                Class<?> engine = Class.forName(SUPERSONIC_ENGINE);
+                Object state = engine.getMethod("standardAtmosphere", double.class).invoke(null, Math.min(50_000.0, h));
+                double a = ((Number) state.getClass().getMethod("getSpeedOfSoundMPerS").invoke(state)).doubleValue();
+                if (Double.isFinite(a) && a > 50.0) {
+                    return a;
+                }
+            } catch (Throwable ignored) {
+                // Fall back to ISA
+            }
+        }
+        double tempK = dev.leeeonidys.aeronauticsplus.space.core.Atmosphere.earth().temperatureKelvin(h);
+        return Math.sqrt(1.4 * 287.058 * Math.max(100.0, tempK));
+    }
+
+    /**
+     * Evaluate supersonic aerothermal flight (Mach, stagnation T_aw, Rankine–Hugoniot normal shock,
+     * wave-drag boost, linear thermal expansion, homologous T/T_m, Norton creep, thermal softening).
+     * Delegates directly to ChemMod's {@code SupersonicAerothermodynamicsEngine.evaluateAerothermalFlight}
+     * when present, falling back to the identical first-principles equations when standalone.
+     */
+    public static AerothermalFlightSnapshot evaluateAerothermalFlight(
+            double speedMetersPerSec,
+            double altitudeMeters,
+            double structureLengthMeters,
+            double thermalExpansionCoeffPerK,
+            double materialMeltingPointKelvin,
+            double appliedStressPa) {
+        if (isAerothermalEnginePresent()) {
+            try {
+                Class<?> engine = Class.forName(SUPERSONIC_ENGINE);
+                Method m = engine.getMethod(
+                        "evaluateAerothermalFlight",
+                        double.class, double.class, double.class, double.class,
+                        double.class, double.class, double.class, double.class);
+                Object res = m.invoke(
+                        null,
+                        speedMetersPerSec,
+                        altitudeMeters,
+                        structureLengthMeters,
+                        thermalExpansionCoeffPerK,
+                        materialMeltingPointKelvin,
+                        appliedStressPa,
+                        0.89,
+                        1.4);
+                Class<?> rc = res.getClass();
+                return new AerothermalFlightSnapshot(
+                        ((Number) rc.getMethod("getMachNumber").invoke(res)).doubleValue(),
+                        ((Number) rc.getMethod("getStagnationTemperatureKelvin").invoke(res)).doubleValue(),
+                        ((Number) rc.getMethod("getStagnationPressurePa").invoke(res)).doubleValue(),
+                        ((Number) rc.getMethod("getNormalShockPressureRatio").invoke(res)).doubleValue(),
+                        ((Number) rc.getMethod("getWaveDragCoefficientBoost").invoke(res)).doubleValue(),
+                        ((Number) rc.getMethod("getThermalExpansionDeltaMeters").invoke(res)).doubleValue(),
+                        ((Number) rc.getMethod("getHomologousTemperature").invoke(res)).doubleValue(),
+                        (Boolean) rc.getMethod("getSuffersThermalSoftening").invoke(res),
+                        true);
+            } catch (Throwable ignored) {
+                // Fall through to identical first-principles fallback
+            }
+        }
+        double h = Math.max(0.0, altitudeMeters);
+        double tInf = dev.leeeonidys.aeronauticsplus.space.core.Atmosphere.earth().temperatureKelvin(h);
+        double pInf = dev.leeeonidys.aeronauticsplus.space.core.Atmosphere.earth().pressurePascals(h);
+        double a = Math.sqrt(1.4 * 287.058 * Math.max(100.0, tInf));
+        double mach = Math.max(0.0, speedMetersPerSec) / a;
+        double m2 = mach * mach;
+        double gamma = 1.4;
+        double stagTemp = tInf * (1.0 + 0.89 * 0.5 * (gamma - 1.0) * m2);
+        double stagPres = pInf * Math.pow(1.0 + 0.5 * (gamma - 1.0) * m2, gamma / (gamma - 1.0));
+        double shockP = mach > 1.0 ? 1.0 + (2.0 * gamma / (gamma + 1.0)) * (m2 - 1.0) : 1.0;
+        double waveBoost;
+        if (mach < 0.8) {
+            waveBoost = 1.0 / Math.sqrt(Math.max(0.05, 1.0 - m2));
+        } else if (mach <= 1.2) {
+            waveBoost = 3.2 - 3.0 * Math.abs(mach - 1.0);
+        } else {
+            waveBoost = 1.0 + 1.4 / Math.sqrt(Math.max(0.1, m2 - 1.0));
+        }
+        double deltaL = thermalExpansionCoeffPerK * Math.max(0.0, structureLengthMeters) * (stagTemp - 293.15);
+        double tm = Math.max(100.0, materialMeltingPointKelvin);
+        double homT = stagTemp / tm;
+        return new AerothermalFlightSnapshot(
+                mach, stagTemp, stagPres, shockP, waveBoost, deltaL, homT, homT >= 0.45, false);
+    }
+
+    /** Immutable result of supersonic aerothermal flight evaluation. */
+    public record AerothermalFlightSnapshot(
+            double machNumber,
+            double stagnationTemperatureKelvin,
+            double stagnationPressurePa,
+            double normalShockPressureRatio,
+            double waveDragCoefficientBoost,
+            double thermalExpansionDeltaMeters,
+            double homologousTemperature,
+            boolean suffersThermalSoftening,
+            boolean backedByChemMod) {
+    }
+
     /** Immutable result of hypersonic aerothermal & plasma blackout evaluation. */
     public record HypersonicHeatingSnapshot(
             double convectiveHeatFluxWPerM2,
