@@ -92,11 +92,56 @@ final class CubicStrataAndDiskCacheTest {
         SparseSectionStats.recordPooledEmpty();
         SparseSectionStats.recordCopyOnWrite();
         SparseSectionStats.recordCompactedToEmpty();
+        SparseSectionStats.recordCompactedUniformSolid();
+        SparseSectionStats.recordCompactedUniformSolid();
 
         assertEquals(3L, SparseSectionStats.pooledEmptyCount());
         assertEquals(1L, SparseSectionStats.copyOnWritePromotions());
         assertEquals(1L, SparseSectionStats.compactedToEmptyCount());
-        assertEquals(3L, SparseSectionStats.netActivePooledSections());
-        assertEquals(3L * SparseSectionStats.ESTIMATED_BYTES_PER_CONTAINER, SparseSectionStats.estimatedSavedBytes());
+        assertEquals(2L, SparseSectionStats.compactedUniformSolidCount());
+        assertEquals(5L, SparseSectionStats.netActivePooledSections());
+        assertEquals(5L * SparseSectionStats.ESTIMATED_BYTES_PER_CONTAINER, SparseSectionStats.estimatedSavedBytes());
+    }
+
+    @Test
+    void verticalZoneManagerMapsEverestMarianaAndKolaInto12BitBlockPosLongSafeWindows() {
+        // Surface Overworld -> Zone 0, zero offset
+        var surface = VerticalZoneManager.resolve(0, 64, 0);
+        assertEquals(0, surface.zoneIndex());
+        assertEquals(0, surface.zoneOffsetY());
+        assertEquals(64, surface.localY());
+        assertTrue(VerticalZoneManager.isBlockPosLongSafe(surface.localY()));
+
+        // Mount Everest (+8,849 m) -> Zone +2, 12-bit safe localY
+        var everest = VerticalZoneManager.resolve(100, 8_849, -200);
+        assertEquals(2, everest.zoneIndex());
+        assertTrue(VerticalZoneManager.isBlockPosLongSafe(everest.localY()));
+        assertEquals(8_849, VerticalZoneManager.toTrueY(everest.localY(), everest.zoneIndex()));
+
+        // Mariana Trench (-11,034 m) -> Zone -3, 12-bit safe localY
+        var mariana = VerticalZoneManager.resolve(0, -11_034, 0);
+        assertEquals(-3, mariana.zoneIndex());
+        assertTrue(VerticalZoneManager.isBlockPosLongSafe(mariana.localY()));
+        assertEquals(-11_034, VerticalZoneManager.toTrueY(mariana.localY(), mariana.zoneIndex()));
+
+        // Kola Superdeep Borehole (-12,262 m) -> Zone -3, 12-bit safe localY
+        var kola = VerticalZoneManager.resolve(0, -12_262, 0);
+        assertEquals(-3, kola.zoneIndex());
+        assertTrue(VerticalZoneManager.isBlockPosLongSafe(kola.localY()));
+        assertEquals(-12_262, VerticalZoneManager.toTrueY(kola.localY(), kola.zoneIndex()));
+
+        // Floating Origin shift preserves exact planetary altitude across zone boundaries
+        var shiftDown = VerticalZoneManager.checkShift(0, -1_950.0);
+        assertTrue(shiftDown.shifted());
+        assertEquals(-1, shiftDown.newZoneIndex());
+        assertEquals(-1_950.0,
+                shiftDown.newLocalY() + VerticalZoneManager.zoneOffsetY(shiftDown.newZoneIndex()), 1e-9);
+
+        // Planetary interior physics at Kola SG-3 (12,262 m): hot crust (~326 C, ~343 MPa)
+        var kolaInterior = dev.leeeonidys.aeronauticsplus.space.integration.ChemModIntegration
+                .samplePlanetaryInterior(12_262.0);
+        assertEquals("CRUST", kolaInterior.layerName());
+        assertTrue(kolaInterior.temperatureCelsius() > 280.0 && kolaInterior.temperatureCelsius() < 360.0);
+        assertTrue(kolaInterior.pressureMPa() > 300.0 && kolaInterior.pressureMPa() < 400.0);
     }
 }

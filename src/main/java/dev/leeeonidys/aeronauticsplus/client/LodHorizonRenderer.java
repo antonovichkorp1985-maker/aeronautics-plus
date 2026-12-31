@@ -205,9 +205,10 @@ public final class LodHorizonRenderer {
             scheduledSnapZ = snapZ;
             MESH_QUEUE.invalidateAll(true);
 
+            int minKeepLod = Math.min(baseLod, ServerWorldLodGenerator.FALLBACK_LOD_LEVEL);
             Set<RegionKey> allRegions = new HashSet<>(GPU_REGIONS.keySet());
             for (LodHorizonClientRuntime.ClientPatchKey pk : patches.keySet()) {
-                if (pk.lodLevel() >= baseLod) {
+                if (pk.lodLevel() >= minKeepLod) {
                     allRegions.add(new RegionKey(pk.lodLevel(), pk.patchX() >> REGION_SHIFT, pk.patchZ() >> REGION_SHIFT));
                 }
             }
@@ -512,7 +513,7 @@ public final class LodHorizonRenderer {
             RegionKey rk,
             Map<LodHorizonClientRuntime.ClientPatchKey, LodVoxelPatchPayload> patches,
             int baseLod) {
-        if (rk.lodLevel() < baseLod) {
+        if (rk.lodLevel() < Math.min(baseLod, ServerWorldLodGenerator.FALLBACK_LOD_LEVEL)) {
             return EMPTY_REMOVAL_MESH_BYTES;
         }
         int basePx = rk.rx() << REGION_SHIFT;
@@ -535,7 +536,7 @@ public final class LodHorizonRenderer {
             RegionKey rk,
             Map<LodHorizonClientRuntime.ClientPatchKey, LodVoxelPatchPayload> patches,
             int baseLod) {
-        if (rk.lodLevel() < baseLod) {
+        if (rk.lodLevel() < Math.min(baseLod, ServerWorldLodGenerator.FALLBACK_LOD_LEVEL)) {
             return List.of();
         }
         int basePx = rk.rx() << REGION_SHIFT;
@@ -575,7 +576,8 @@ public final class LodHorizonRenderer {
                     MESH_QUEUE.failInFlight(task, false);
                     return;
                 }
-                if (regionPatches.isEmpty() || task.key().lodLevel() < baseLod) {
+                int minKeepLod = Math.min(baseLod, ServerWorldLodGenerator.FALLBACK_LOD_LEVEL);
+                if (regionPatches.isEmpty() || task.key().lodLevel() < minKeepLod) {
                     AsyncRegionMesh empty = new AsyncRegionMesh(
                             task.key(), new AABB(0, 0, 0, 1, 1, 1), 0.0, 0.0, new float[0], new float[0], 0);
                     MESH_QUEUE.completeInFlight(task, empty, EMPTY_REMOVAL_MESH_BYTES);
@@ -610,7 +612,9 @@ public final class LodHorizonRenderer {
         int lod = regionKey.lodLevel();
         double innerHalf = ServerWorldLodGenerator.squareInnerHalfExtentMeters(lod, baseLod);
         double outerHalf = ServerWorldLodGenerator.squareOuterHalfExtentMeters(lod);
-        boolean isFallbackLayer = (lod == ServerWorldLodGenerator.FALLBACK_LOD_LEVEL && baseLod < lod);
+        // Keep FALLBACK_LOD_LEVEL (L5, 0..4608 m) rendered slightly below (-0.75 m) even when climbing
+        // to baseLod >= 6 so there is NEVER a square hole under the player while inner L6/L7 streams in.
+        boolean isFallbackLayer = (lod == ServerWorldLodGenerator.FALLBACK_LOD_LEVEL && baseLod != lod);
 
         int regionSpan = (1 << REGION_SHIFT) * ServerWorldLodGenerator.PATCH_GRID_SIZE * (1 << lod);
         double anchorX = (regionKey.rx() + 0.5) * regionSpan;
@@ -652,7 +656,7 @@ public final class LodHorizonRenderer {
                     if (boxDist >= outerHalf) {
                         continue;
                     }
-                    boolean fallbackFill = false;
+                    boolean fallbackFill = isFallbackLayer && (baseLod > lod);
                     if (boxDist < innerHalf) {
                         if (!isFallbackLayer) {
                             continue;
@@ -720,11 +724,13 @@ public final class LodHorizonRenderer {
                             r, gCol, b);
                     quads++;
 
-                    // Full-depth cliff walls (no clamping to shallow yBot) prevent sky slits on steep mountains
-                    int skirtNorth = (iz > 0) ? hNorth : hTop - boundarySkirtDepth;
-                    int skirtSouth = (iz + 1 < g) ? hSouth : hTop - boundarySkirtDepth;
-                    int skirtWest = (ix > 0) ? hWest : hTop - boundarySkirtDepth;
-                    int skirtEast = (ix + 1 < g) ? hEast : hTop - boundarySkirtDepth;
+                    // Full-depth cliff walls clamped to (seaLevel - 2) so steep mountains never show sky
+                    // slits, while never extruding 500 m underwater pillars that Z-fight through the ocean!
+                    int minSkirtY = seaLevel - 2;
+                    int skirtNorth = Math.max(minSkirtY, (iz > 0) ? hNorth : hTop - boundarySkirtDepth);
+                    int skirtSouth = Math.max(minSkirtY, (iz + 1 < g) ? hSouth : hTop - boundarySkirtDepth);
+                    int skirtWest = Math.max(minSkirtY, (ix > 0) ? hWest : hTop - boundarySkirtDepth);
+                    int skirtEast = Math.max(minSkirtY, (ix + 1 < g) ? hEast : hTop - boundarySkirtDepth);
 
                     if (hTop > skirtNorth) {
                         float ny = (float) (skirtNorth + curvDrop - 1.0);

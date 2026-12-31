@@ -9,6 +9,7 @@ import dev.leeeonidys.aeronauticsplus.space.cubic.CubicRegionDiskCache;
 import dev.leeeonidys.aeronauticsplus.space.cubic.CubicSection;
 import dev.leeeonidys.aeronauticsplus.space.cubic.CubicWorldStorage;
 import dev.leeeonidys.aeronauticsplus.space.cubic.SparseSectionStats;
+import dev.leeeonidys.aeronauticsplus.space.cubic.VerticalZoneManager;
 import dev.leeeonidys.aeronauticsplus.space.integration.ChemModIntegration;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -220,26 +221,62 @@ public final class CubicWorldRuntime {
                             Heightmap.Types.WORLD_SURFACE_WG, level, rs);
                     boolean fsPlates = ChemModIntegration.isTectonicPlateEnginePresent();
                     CubicRegionDiskCache dc = diskCache;
+                    int trueY = (int) Math.floor(player.getY());
+                    VerticalZoneManager.ZoneAddress zoneAddr = VerticalZoneManager.resolve(
+                            (int) Math.floor(player.getX()), trueY, (int) Math.floor(player.getZ()));
+                    double depthBelowSea = Math.max(0.0, level.getSeaLevel() - player.getY());
+                    ChemModIntegration.PlanetaryInteriorSnapshot interior =
+                            ChemModIntegration.samplePlanetaryInterior(depthBelowSea);
                     String msg = String.format(Locale.ROOT,
-                            "AP Cubic 1:1 | dim=%s | Y=%.1fm (surface=%dm, range=[%d..%d]) | cube=(%d,%d,%d)\n"
+                            "AP Cubic 1:1 | dim=%s | Y=%.1fm (surface=%dm, range=[%d..%d]) | zone=%d (localY=%d) | cube=(%d,%d,%d)\n"
                                     + "Storage: cubes=%d heap=%.2f MiB diskRegions=%d | Tectonics=%s | 1:1=%s\n"
-                                    + "COW Sparse Sections: pooled=%d cow=%d compacted=%d saved~%.2f MiB",
+                                    + "Interior: depth=%.0fm layer=%s T=%.1fC P=%.1fMPa | "
+                                    + "COW Sparse: air=%d solid=%d cow=%d saved~%.2f MiB\n"
+                                    + "%s",
                             level.dimension().location(),
                             player.getY(), realSurfY,
                             level.getMinBuildHeight(), level.getMaxBuildHeight(),
+                            zoneAddr.zoneIndex(), zoneAddr.localY(),
                             cube.cx(), cube.cy(), cube.cz(),
                             STORAGE.loadedCubeCount(),
                             STORAGE.estimatedHeapBytes() / (1024.0 * 1024.0),
                             dc == null ? 0 : dc.loadedRegionCount(),
                             fsPlates ? "FundamentalScience" : "Standalone",
                             PlanetaryScaleSettings.isActiveServer1to1() ? "ON" : "OFF",
-                            SparseSectionStats.pooledEmptyCount(),
+                            depthBelowSea, interior.layerName(),
+                            interior.temperatureCelsius(), interior.pressureMPa(),
+                            SparseSectionStats.pooledEmptyCount() + SparseSectionStats.compactedToEmptyCount(),
+                            SparseSectionStats.compactedUniformSolidCount(),
                             SparseSectionStats.copyOnWritePromotions(),
-                            SparseSectionStats.compactedToEmptyCount(),
-                            SparseSectionStats.estimatedSavedBytes() / (1024.0 * 1024.0));
+                            SparseSectionStats.estimatedSavedBytes() / (1024.0 * 1024.0),
+                            dev.leeeonidys.aeronauticsplus.space.world.ServerWorldLodGenerator.formatServerDiagnostics());
                     ctx.getSource().sendSuccess(() -> Component.literal(msg), false);
                     return 1;
                 }))
+                .then(Commands.literal("depth")
+                        .then(Commands.argument("meters", IntegerArgumentType.integer(0, 6_371_000))
+                                .executes(ctx -> {
+                                    ServerPlayer player = ctx.getSource().getPlayerOrException();
+                                    int depthM = IntegerArgumentType.getInteger(ctx, "meters");
+                                    int targetTrueY = player.serverLevel().getSeaLevel() - depthM;
+                                    VerticalZoneManager.ZoneAddress addr = VerticalZoneManager.resolve(
+                                            (int) Math.floor(player.getX()), targetTrueY, (int) Math.floor(player.getZ()));
+                                    ChemModIntegration.PlanetaryInteriorSnapshot interior =
+                                            ChemModIntegration.samplePlanetaryInterior(depthM);
+                                    String msg = String.format(Locale.ROOT,
+                                            "Planetary Depth %d m (trueY=%d m) | zone=%d (offset=%d, localY=%d, 12bitSafe=%s) | cube=(%d,%d,%d)\n"
+                                                    + "Interior (%s): layer=%s | T=%.1f C (%.1f K) | P=%.1f MPa | rho=%.0f kg/m3",
+                                            depthM, targetTrueY,
+                                            addr.zoneIndex(), addr.zoneOffsetY(), addr.localY(),
+                                            VerticalZoneManager.isBlockPosLongSafe(addr.localY()),
+                                            addr.cubePos().cx(), addr.cubePos().cy(), addr.cubePos().cz(),
+                                            interior.fromChemMod() ? "FundamentalScience" : "Standalone",
+                                            interior.layerName(),
+                                            interior.temperatureCelsius(), interior.temperatureK(),
+                                            interior.pressureMPa(), interior.densityKgPerM3());
+                                    ctx.getSource().sendSuccess(() -> Component.literal(msg), false);
+                                    return 1;
+                                })))
                 .then(Commands.literal("tp")
                         .then(Commands.argument("x", IntegerArgumentType.integer())
                                 .then(Commands.argument("y", IntegerArgumentType.integer(-16_000, 120_000))

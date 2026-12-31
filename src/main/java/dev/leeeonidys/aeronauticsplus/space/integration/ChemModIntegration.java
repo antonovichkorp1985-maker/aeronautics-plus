@@ -43,6 +43,13 @@ public final class ChemModIntegration {
     private static volatile Method tectonicGetConvergence;
     private static volatile Method tectonicGetHazard;
 
+    private static volatile boolean interiorReflectionChecked = false;
+    private static volatile Method interiorSampleMethod;
+    private static volatile Method interiorGetLayerName;
+    private static volatile Method interiorGetTempK;
+    private static volatile Method interiorGetPressureGPa;
+    private static volatile Method interiorGetDensity;
+
     private static final double STEFAN_BOLTZMANN = 5.670374419e-8;
     private static final double SUTTON_GRAVES_AIR = 1.7415e-4;
     private static final double SOLAR_CONSTANT_W_M2 = 1361.0;
@@ -123,6 +130,78 @@ public final class ChemModIntegration {
             double relativeConvergenceCmPerYear,
             double tectonicHazardIndex,
             boolean fromChemMod) {
+    }
+
+    /**
+     * Sample Earth/planetary interior geothermal temperature, lithostatic pressure, density, and
+     * geological layer at depth {@code depthMeters} below sea level (e.g. {@code 11_034 m} Mariana
+     * Trench, {@code 12_262 m} Kola Superdeep Borehole). Delegates to Fundamental Science's
+     * {@code TectonicPlateEngine.samplePlanetaryInterior(depthKm)} via cached reflection when
+     * installed, falling back to the same PREM/geothermal physics when standalone.
+     */
+    public static PlanetaryInteriorSnapshot samplePlanetaryInterior(double depthMeters) {
+        double depthM = Math.max(0.0, depthMeters);
+        double depthKm = depthM / 1_000.0;
+        if (!interiorReflectionChecked) {
+            interiorReflectionChecked = true;
+            try {
+                Class<?> engine = Class.forName(TECTONIC_PLATE_ENGINE);
+                Method sample = engine.getMethod("samplePlanetaryInterior", double.class);
+                Class<?> sampleClass = sample.getReturnType();
+                interiorGetLayerName = sampleClass.getMethod("getLayerName");
+                interiorGetTempK = sampleClass.getMethod("getTemperatureK");
+                interiorGetPressureGPa = sampleClass.getMethod("getPressureGPa");
+                interiorGetDensity = sampleClass.getMethod("getDensityKgPerM3");
+                interiorSampleMethod = sample;
+            } catch (Throwable ignored) {
+                interiorSampleMethod = null;
+            }
+        }
+        Method sample = interiorSampleMethod;
+        if (sample != null) {
+            try {
+                Object res = sample.invoke(null, depthKm);
+                if (res != null) {
+                    String layer = String.valueOf(interiorGetLayerName.invoke(res));
+                    double tempK = ((Number) interiorGetTempK.invoke(res)).doubleValue();
+                    double pressureGPa = ((Number) interiorGetPressureGPa.invoke(res)).doubleValue();
+                    double density = ((Number) interiorGetDensity.invoke(res)).doubleValue();
+                    return new PlanetaryInteriorSnapshot(depthM, layer, tempK, pressureGPa, density, true);
+                }
+            } catch (Throwable ignored) {
+                // Fall through to first-principles fallback
+            }
+        }
+        double d = Math.min(6_371.0, depthKm);
+        double pressureGPa = (d <= 35.0)
+                ? 0.028 * d
+                : (d <= 2_890.0
+                        ? 1.0 + 135.0 * Math.pow((d - 35.0) / 2_855.0, 1.08)
+                        : 136.0 + 228.0 * Math.pow((d - 2_890.0) / 3_481.0, 0.85));
+        double tempK = (d <= 35.0)
+                ? 293.0 + 25.0 * d
+                : (d <= 660.0
+                        ? 1_168.0 + 750.0 * ((d - 35.0) / 625.0)
+                        : 1_918.0 + 2_080.0 * ((d - 660.0) / 2_230.0));
+        String layer = (d < 35.0) ? "CRUST" : (d < 660.0 ? "UPPER_MANTLE" : "LOWER_MANTLE");
+        double density = (d < 35.0) ? (2_750.0 + 5.0 * d) : (3_350.0 + (d - 35.0));
+        return new PlanetaryInteriorSnapshot(depthM, layer, tempK, pressureGPa, density, false);
+    }
+
+    public record PlanetaryInteriorSnapshot(
+            double depthMeters,
+            String layerName,
+            double temperatureK,
+            double pressureGPa,
+            double densityKgPerM3,
+            boolean fromChemMod) {
+        public double temperatureCelsius() {
+            return temperatureK - 273.15;
+        }
+
+        public double pressureMPa() {
+            return pressureGPa * 1_000.0;
+        }
     }
 
     /** Returns a ChemMod-backed mass provider when ChemMod is present, otherwise the default. */

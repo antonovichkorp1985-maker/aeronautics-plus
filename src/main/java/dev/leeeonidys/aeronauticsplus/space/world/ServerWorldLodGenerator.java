@@ -72,6 +72,10 @@ public final class ServerWorldLodGenerator {
     private static final Map<UUID, Vector3d> LAST_PLAYER_VEL = new ConcurrentHashMap<>();
     private static final AtomicBoolean LOGGED_GEN_ERROR = new AtomicBoolean(false);
     private static final AtomicBoolean LOGGED_FIRST_PATCH = new AtomicBoolean(false);
+    private static final java.util.concurrent.atomic.AtomicLong COMPLETED_PATCHES =
+            new java.util.concurrent.atomic.AtomicLong();
+    private static volatile int lastServerBaseLod = -1;
+    private static volatile String lastGenError = "none";
 
     private static volatile ExecutorService workers;
     private static volatile LodRegionDiskCache diskCache;
@@ -150,6 +154,7 @@ public final class ServerWorldLodGenerator {
 
         double altitudeAboveSea = Math.max(0.0, p.y - level.getSeaLevel());
         int baseLod = selectBaseLodLevel(altitudeAboveSea, vel.magnitude());
+        lastServerBaseLod = baseLod;
         String dimId = level.dimension().location().toString();
         Set<PatchKey> sent = SENT_TO_PLAYER.computeIfAbsent(player.getUUID(), id -> ConcurrentHashMap.newKeySet());
 
@@ -223,6 +228,17 @@ public final class ServerWorldLodGenerator {
         IN_FLIGHT.clear();
         SENT_TO_PLAYER.clear();
         LAST_PLAYER_VEL.clear();
+        COMPLETED_PATCHES.set(0L);
+        lastServerBaseLod = -1;
+        lastGenError = "none";
+    }
+
+    /** Server-side LOD generator diagnostic line for /apcubic status. */
+    public static String formatServerDiagnostics() {
+        return String.format(java.util.Locale.ROOT,
+                "ServerLOD: baseLod=%d inFlight=%d/%d cache=%d completed=%d err=%s",
+                lastServerBaseLod, IN_FLIGHT.size(), MAX_IN_FLIGHT_PATCHES,
+                CACHE.size(), COMPLETED_PATCHES.get(), lastGenError);
     }
 
     private static List<PatchCandidate> collectCandidates(
@@ -368,6 +384,7 @@ public final class ServerWorldLodGenerator {
                         key.dimensionId(), key.lodLevel(), key.patchX(), key.patchZ(),
                         cellSize, PATCH_GRID_SIZE, seaLevel, heights, colors);
                 CACHE.put(key, payload);
+                COMPLETED_PATCHES.incrementAndGet();
                 if (dc != null) {
                     dc.put(new LodRegionDiskCache.CachedPatch(
                             key.dimensionId(), key.lodLevel(), key.patchX(), key.patchZ(),
@@ -379,6 +396,7 @@ public final class ServerWorldLodGenerator {
                             elapsedMs, key.dimensionId(), generator.getClass().getSimpleName());
                 }
             } catch (Throwable t) {
+                lastGenError = t.getClass().getSimpleName() + ": " + t.getMessage();
                 if (LOGGED_GEN_ERROR.compareAndSet(false, true)) {
                     AeronauticsPlus.LOGGER.warn("AP ServerWorldLodGenerator failed on {} ({}): {}",
                             key.dimensionId(), generator.getClass().getSimpleName(), t.toString());
