@@ -34,6 +34,17 @@ public final class ChemModIntegration {
             "io.github.antonovichkorp.chemmod.core.physics.SolarIrradianceEngine";
     private static final String TECTONIC_PLATE_ENGINE =
             "io.github.antonovichkorp.chemmod.core.physics.TectonicPlateEngine";
+    private static final String PROCEDURAL_MINERALOGY_ENGINE =
+            "io.github.antonovichkorp.chemmod.core.periodic.ProceduralMineralogyEngine";
+
+    private static volatile boolean mineralogyReflectionChecked = false;
+    private static volatile Method mineralogyVeinProvinceMethod;
+    private static volatile Method provinceGetZone;
+    private static volatile Method provinceGetPrimary;
+    private static volatile Method provinceGetSecondary;
+    private static volatile Method sampleGetMolecule;
+    private static volatile Method sampleGetFamily;
+    private static volatile Method moleculeFormula;
 
     private static volatile boolean tectonicReflectionChecked = false;
     private static volatile Method tectonicSampleMethod;
@@ -301,6 +312,64 @@ public final class ChemModIntegration {
             boolean drillStringSnapsUnderSelfWeight,
             boolean boreholeClosesByPlasticCreep,
             boolean drillingFeasible,
+            boolean fromChemMod) {
+    }
+
+    /**
+     * Sample Fundamental Science's {@code ProceduralMineralogyEngine.veinProvinceAt(x, trueY, z, seed)}
+     * via cached reflection so deep Floating-Origin zones ({@code -1,000 m .. -12,262 m}) resolve
+     * authentic depth-dependent mineral paragenesis (chromite, ilmenite, zircon, pegmatite sulfides).
+     */
+    public static MineralProvinceSnapshot sampleMineralProvince(int x, int trueY, int z, long seed) {
+        if (!mineralogyReflectionChecked) {
+            mineralogyReflectionChecked = true;
+            try {
+                Class<?> engine = Class.forName(PROCEDURAL_MINERALOGY_ENGINE);
+                Method m = engine.getMethod("veinProvinceAt", int.class, int.class, int.class, long.class);
+                Class<?> provClass = m.getReturnType();
+                provinceGetZone = provClass.getMethod("getZone");
+                provinceGetPrimary = provClass.getMethod("getPrimary");
+                provinceGetSecondary = provClass.getMethod("getSecondary");
+                Class<?> sampleClass = provinceGetPrimary.getReturnType();
+                sampleGetMolecule = sampleClass.getMethod("getMolecule");
+                sampleGetFamily = sampleClass.getMethod("getMineralFamily");
+                moleculeFormula = sampleGetMolecule.getReturnType().getMethod("formula");
+                mineralogyVeinProvinceMethod = m;
+            } catch (Throwable ignored) {
+                mineralogyVeinProvinceMethod = null;
+            }
+        }
+        Method m = mineralogyVeinProvinceMethod;
+        if (m != null) {
+            try {
+                Object prov = m.invoke(null, x, trueY, z, seed);
+                if (prov != null) {
+                    String zone = String.valueOf(provinceGetZone.invoke(prov));
+                    Object prim = provinceGetPrimary.invoke(prov);
+                    Object sec = provinceGetSecondary.invoke(prov);
+                    String primFormula = String.valueOf(moleculeFormula.invoke(sampleGetMolecule.invoke(prim)));
+                    String primFamily = String.valueOf(sampleGetFamily.invoke(prim));
+                    String secFormula = String.valueOf(moleculeFormula.invoke(sampleGetMolecule.invoke(sec)));
+                    return new MineralProvinceSnapshot(zone, primFormula, primFamily, secFormula, true);
+                }
+            } catch (Throwable ignored) {
+                // Fall through to geological fallback
+            }
+        }
+        if (trueY <= -4_000) {
+            return new MineralProvinceSnapshot("DEEP_PEGMATITE_REDUCING", "FeCr2O4", "Spinel/Chromite", "FeTiO3", false);
+        }
+        if (trueY <= -500) {
+            return new MineralProvinceSnapshot("HYDROTHERMAL_SULFIDE", "CuFeS2", "Sulfide", "FeS2", false);
+        }
+        return new MineralProvinceSnapshot("SHALLOW_OXIDIZING_EVAPORITE", "Fe2O3", "Oxide", "CaCO3", false);
+    }
+
+    public record MineralProvinceSnapshot(
+            String geochemicalZone,
+            String primaryFormula,
+            String primaryFamily,
+            String secondaryFormula,
             boolean fromChemMod) {
     }
 

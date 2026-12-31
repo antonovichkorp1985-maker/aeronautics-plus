@@ -200,5 +200,16 @@ final class CubicStrataAndDiskCacheTest {
         assertTrue(kolaHeat.isHazardous());
         assertEquals("GEOTHERMAL_HEAT", kolaHeat.statusTag());
         assertTrue(kolaHeat.thermalDamagePerSec() > 5.0f);
+
+        // Deep strata geochemistry transitions across metamorphic facies with real depth
+        assertEquals(DeepStrataGeochemistry.CrustalFacies.UPPER_CRUST,
+                DeepStrataGeochemistry.faciesAt(300.0, 27.0));
+        assertEquals(DeepStrataGeochemistry.CrustalFacies.HYDROTHERMAL_BASIN,
+                DeepStrataGeochemistry.faciesAt(2_500.0, 82.0));
+        assertEquals(DeepStrataGeochemistry.CrustalFacies.AMPHIBOLITE_PEGMATITE,
+                DeepStrataGeochemistry.faciesAt(6_000.0, 170.0));
+        var kolaGeo = DeepStrataGeochemistry.sampleAt(42L, 0, -12_200, 0, 12_262.0);
+        assertEquals(DeepStrataGeochemistry.CrustalFacies.GRANULITE_BASEMENT, kolaGeo.facies());
+        assertEquals("DEEP_PEGMATITE_REDUCING", kolaGeo.province().geochemicalZone());
     }
 }

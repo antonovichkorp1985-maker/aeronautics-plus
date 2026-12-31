@@ -1,6 +1,7 @@
 package dev.leeeonidys.aeronauticsplus.client;
 
 import dev.leeeonidys.aeronauticsplus.space.core.CrewStageSlice;
+import dev.leeeonidys.aeronauticsplus.space.cubic.DeepStrataGeochemistry;
 import dev.leeeonidys.aeronauticsplus.space.cubic.VerticalZoneManager;
 import dev.leeeonidys.aeronauticsplus.space.integration.ChemModIntegration;
 import net.minecraft.client.Minecraft;
@@ -89,6 +90,10 @@ public final class FlightHud {
                 var interior = ChemModIntegration.samplePlanetaryInterior(depthM);
                 lines.add(String.format(Locale.ROOT, "Crust: %.0f C | %.1f MPa",
                         interior.temperatureCelsius(), interior.pressureMPa()));
+                if (depthM >= 1_000.0) {
+                    var facies = DeepStrataGeochemistry.faciesAt(depthM, interior.temperatureCelsius());
+                    lines.add("Facies: " + facies.shortLabel());
+                }
             }
         }
         int y = 10;

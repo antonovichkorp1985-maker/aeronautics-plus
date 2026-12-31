@@ -176,6 +176,31 @@ public final class CubicWorldRuntime {
             return;
         }
         recordBlockMutation(level, event.getPos(), Blocks.AIR.defaultBlockState());
+        if (event.getPlayer() instanceof ServerPlayer player && !player.isCreative()) {
+            int offsetY = activeOffsetY(player);
+            if (offsetY < 0) {
+                int trueY = event.getPos().getY() + offsetY;
+                double depthM = Math.max(0.0, level.getSeaLevel() - trueY);
+                if (depthM >= 1_000.0 && !event.getState().isAir() && event.getState().getFluidState().isEmpty()) {
+                    var sample = dev.leeeonidys.aeronauticsplus.space.cubic.DeepStrataGeochemistry.sampleAt(
+                            level.getSeed(), event.getPos().getX(), trueY, event.getPos().getZ(), depthM);
+                    if (sample.inMineralSeam()) {
+                        var rl = net.minecraft.resources.ResourceLocation.tryParse(sample.depositBlockId());
+                        if (rl != null) {
+                            net.minecraft.core.registries.BuiltInRegistries.ITEM.getOptional(rl)
+                                    .filter(item -> item != net.minecraft.world.item.Items.AIR)
+                                    .ifPresent(item -> net.minecraft.world.level.block.Block.popResource(
+                                            level, event.getPos(), new net.minecraft.world.item.ItemStack(item)));
+                        }
+                        var prov = sample.province();
+                        player.displayClientMessage(Component.literal(String.format(Locale.ROOT,
+                                "[%.0fm | %s] Deep vein: %s (%s) + %s",
+                                depthM, sample.facies().shortLabel(),
+                                prov.primaryFormula(), prov.primaryFamily(), prov.secondaryFormula())), true);
+                    }
+                }
+            }
+        }
     }
 
     private static void recordBlockMutation(ServerLevel level, BlockPos pos, BlockState state) {
@@ -313,10 +338,14 @@ public final class CubicWorldRuntime {
                     double depthBelowSea = Math.max(0.0, level.getSeaLevel() - trueYExact);
                     ChemModIntegration.PlanetaryInteriorSnapshot interior =
                             ChemModIntegration.samplePlanetaryInterior(depthBelowSea);
+                    var geoSample = dev.leeeonidys.aeronauticsplus.space.cubic.DeepStrataGeochemistry.sampleAt(
+                            level.getSeed(), (int) Math.floor(player.getX()), trueY, (int) Math.floor(player.getZ()),
+                            depthBelowSea);
+                    var prov = geoSample.province();
                     String msg = String.format(Locale.ROOT,
                             "AP Cubic 1:1 | dim=%s | Y=%.1fm (surface=%dm, range=[%d..%d]) | zone=%d (localY=%d) | cube=(%d,%d,%d)\n"
                                     + "Storage: cubes=%d heap=%.2f MiB diskRegions=%d | Tectonics=%s | 1:1=%s\n"
-                                    + "Interior: depth=%.0fm layer=%s T=%.1fC P=%.1fMPa | "
+                                    + "Interior: depth=%.0fm layer=%s facies=%s T=%.1fC P=%.1fMPa | Vein: %s (%s) + %s\n"
                                     + "COW Sparse: air=%d solid=%d cow=%d saved~%.2f MiB\n"
                                     + "%s",
                             level.dimension().location(),
@@ -329,8 +358,9 @@ public final class CubicWorldRuntime {
                             dc == null ? 0 : dc.loadedRegionCount(),
                             fsPlates ? "FundamentalScience" : "Standalone",
                             PlanetaryScaleSettings.isActiveServer1to1() ? "ON" : "OFF",
-                            depthBelowSea, interior.layerName(),
+                            depthBelowSea, interior.layerName(), geoSample.facies().shortLabel(),
                             interior.temperatureCelsius(), interior.pressureMPa(),
+                            prov.primaryFormula(), prov.primaryFamily(), prov.secondaryFormula(),
                             SparseSectionStats.pooledEmptyCount() + SparseSectionStats.compactedToEmptyCount(),
                             SparseSectionStats.compactedUniformSolidCount(),
                             SparseSectionStats.copyOnWritePromotions(),
