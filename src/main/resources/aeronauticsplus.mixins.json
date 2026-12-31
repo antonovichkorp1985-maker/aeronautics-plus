@@ -8,7 +8,8 @@
     "WorldBorderLimitsMixin",
     "DimensionTypeLimitsMixin",
     "SparseChunkColumnMixin",
-    "CopyOnWriteSectionStatesMixin"
+    "CopyOnWriteSectionStatesMixin",
+    "DeepCrustChunkFillMixin"
   ],
   "injectors": {
     "defaultRequire": 0

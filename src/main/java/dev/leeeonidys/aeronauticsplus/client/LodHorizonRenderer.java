@@ -182,6 +182,10 @@ public final class LodHorizonRenderer {
 
         Camera camera = event.getCamera();
         Vec3 camPos = camera.getPosition();
+        // Hide surface LOD horizon when the camera is deep underground so the surface never floats overhead
+        if (camPos.y + activeStratumOffsetY < mc.level.getSeaLevel() - 32.0) {
+            return;
+        }
         Entity craft = mc.player.getVehicle() != null ? mc.player.getVehicle() : mc.player;
         double speedMPerS = craft.getDeltaMovement().length() * 20.0;
         double camAlt = Math.max(0.0, camPos.y - mc.level.getSeaLevel());

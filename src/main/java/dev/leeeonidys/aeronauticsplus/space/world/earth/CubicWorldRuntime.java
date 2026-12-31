@@ -376,8 +376,32 @@ public final class CubicWorldRuntime {
                             "Teleported above live surface: Y=%.1f m (surface=%d m)", safeY, surfY)), false);
                     return 1;
                 }))
+                .then(Commands.literal("belts")
+                        .then(Commands.argument("altKm", IntegerArgumentType.integer(0, 100_000))
+                                .executes(ctx -> reportBelts(ctx.getSource(),
+                                        IntegerArgumentType.getInteger(ctx, "altKm"), 0))
+                                .then(Commands.argument("latDeg", IntegerArgumentType.integer(-90, 90))
+                                        .executes(ctx -> reportBelts(ctx.getSource(),
+                                                IntegerArgumentType.getInteger(ctx, "altKm"),
+                                                IntegerArgumentType.getInteger(ctx, "latDeg"))))))
                 .then(Commands.literal("peak").executes(ctx -> locateRealExtreme(ctx.getSource(), true)))
                 .then(Commands.literal("trench").executes(ctx -> locateRealExtreme(ctx.getSource(), false))));
+    }
+
+    private static int reportBelts(CommandSourceStack source, int altKm, int latDeg) {
+        var sample = dev.leeeonidys.aeronauticsplus.space.radiation.VanAllenRadiationBelts.sample(
+                dev.leeeonidys.aeronauticsplus.space.radiation.VanAllenRadiationBelts.MagnetosphereSpec.EARTH,
+                altKm * 1_000.0, latDeg);
+        String msg = String.format(Locale.ROOT,
+                "Van Allen Belts @ alt=%d km, lat=%d deg | zone=%s | L=%.2f\n"
+                        + "Dose: total=%.1f uSv/h (innerP=%.1f, outerE=%.1f, GCR=%.1f)\n"
+                        + "Geiger tube: true=%.0f cps -> measured=%.1f cps (saturated=%s)",
+                altKm, latDeg, sample.zoneName(), sample.lShell(),
+                sample.totalDoseUsvPerHour(), sample.innerProtonDoseUsvPerHour(),
+                sample.outerElectronDoseUsvPerHour(), sample.gcrDoseUsvPerHour(),
+                sample.trueCountsPerSec(), sample.geigerMeasuredCountsPerSec(), sample.geigerSaturated());
+        source.sendSuccess(() -> Component.literal(msg), false);
+        return 1;
     }
 
     /**
