@@ -86,5 +86,8 @@
   "screen.aeronauticsplus.mission.confirm_success": "Burn подтверждён: %s",
   "screen.aeronauticsplus.mission.confirm_failure": "Burn отвергнут: %s",
   "screen.aeronauticsplus.orbit_map.open_mission": "Открыть экран миссии",
-  "screen.aeronauticsplus.flight_hud.title": "Полётный HUD"
+  "screen.aeronauticsplus.flight_hud.title": "Полётный HUD",
+  "generator.aeronauticsplus.earth_1to1": "Планета 1:1 (Aeronautics Plus)",
+  "gui.aeronauticsplus.scale_1to1.on": "Масштаб 1:1: Вкл",
+  "gui.aeronauticsplus.scale_1to1.off": "Масштаб 1:1: Выкл"
 }

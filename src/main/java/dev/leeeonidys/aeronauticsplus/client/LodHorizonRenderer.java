@@ -110,6 +110,16 @@ public final class LodHorizonRenderer {
     private static volatile double lastCamX = Double.NaN;
     private static volatile double lastCamY = Double.NaN;
     private static volatile double lastCamZ = Double.NaN;
+    private static volatile int activeStratumOffsetY = 0;
+
+    /** Set active vertical stratum Y offset (metres) so LOD horizon stays locked across 1:1 strata. */
+    public static void setActiveStratumOffsetY(int offsetY) {
+        activeStratumOffsetY = offsetY;
+    }
+
+    public static int getActiveStratumOffsetY() {
+        return activeStratumOffsetY;
+    }
     private static volatile double lastLookX = 0.0;
     private static volatile double lastLookZ = 1.0;
     private static volatile int lastSeaLevel = 63;
@@ -234,7 +244,8 @@ public final class LodHorizonRenderer {
 
         Matrix4f baseProj = event.getProjectionMatrix();
         Matrix4f extendedProj = extendProjectionFarPlane(baseProj, LOD_NEAR_PLANE, LOD_FAR_PLANE);
-        float skyLight = Math.max(0.22f, Math.min(1.0f, 1.0f - (mc.level.getSkyDarken() / 12.0f)));
+        // Match vanilla lightmap brightness across overcast/twilight/night instead of crushing LOD to black
+        float skyLight = Math.max(0.45f, Math.min(1.0f, 1.0f - (mc.level.getSkyDarken() * 0.048f)));
         float clarity = altitudeClarityFactor(camAlt);
 
         float savedFogStart = RenderSystem.getShaderFogStart();
@@ -273,8 +284,9 @@ public final class LodHorizonRenderer {
 
         // Build LOD frustum using extendedProj (180 km far plane) instead of vanilla's 2 km frustum,
         // which was culling nearly all L6/L7/L8 horizon regions!
+        double effectiveCamY = camPos.y + activeStratumOffsetY;
         Frustum frustum = new Frustum(event.getModelViewMatrix(), extendedProj);
-        frustum.prepare(camPos.x, camPos.y, camPos.z);
+        frustum.prepare(camPos.x, effectiveCamY, camPos.z);
         int[] drawnByLod = new int[9];
         int[] culledByLod = new int[9];
         int drawn = 0;
@@ -302,7 +314,7 @@ public final class LodHorizonRenderer {
             Matrix4f mv = new Matrix4f(event.getModelViewMatrix());
             mv.translate(
                     (float) (region.anchorX - camPos.x),
-                    (float) (-camPos.y),
+                    (float) (-effectiveCamY),
                     (float) (region.anchorZ - camPos.z));
             region.vbo.bind();
             region.vbo.drawWithShader(mv, extendedProj, shader);
@@ -335,7 +347,7 @@ public final class LodHorizonRenderer {
             Matrix4f mv = new Matrix4f(event.getModelViewMatrix());
             mv.translate(
                     (float) (region.anchorX - camPos.x),
-                    (float) (-camPos.y),
+                    (float) (-effectiveCamY),
                     (float) (region.anchorZ - camPos.z));
             region.vbo.bind();
             region.vbo.drawWithShader(mv, extendedProj, shader);
@@ -674,7 +686,9 @@ public final class LodHorizonRenderer {
 
                     double curvDrop = PlanetaryReliefSampler.curvatureDropMeters(bodyId, horizDist);
                     double worldYTop = hTop + curvDrop - (fallbackFill ? 0.75 : 0.0);
-                    double worldYBot = worldYTop - MAX_SKIRT_DEPTH_METERS;
+                    int boundarySkirtDepth = Math.min(512, Math.max(MAX_SKIRT_DEPTH_METERS, cell * 2));
+                    int minNeighborH = Math.min(Math.min(hNorth, hSouth), Math.min(hWest, hEast));
+                    double worldYBot = Math.min(worldYTop - boundarySkirtDepth, minNeighborH + curvDrop - 1.0);
 
                     if (x0 < minX) minX = x0;
                     if (x1 > maxX) maxX = x1;
@@ -685,7 +699,6 @@ public final class LodHorizonRenderer {
 
                     // Store EXACT world Y (anchorY = 0) so vertical camera motion has zero lag!
                     float yTop = (float) worldYTop;
-                    float yBot = (float) worldYBot;
                     float fx0 = (float) (x0 - anchorX);
                     float fx1 = (float) (x1 - anchorX);
                     float fz0 = (float) (z0 - anchorZ);
@@ -699,34 +712,34 @@ public final class LodHorizonRenderer {
                             r, gCol, b);
                     quads++;
 
-                    // Boundary skirts prevent cracks across LOD tier transitions
-                    int skirtNorth = (iz > 0) ? hNorth : hTop - MAX_SKIRT_DEPTH_METERS;
-                    int skirtSouth = (iz + 1 < g) ? hSouth : hTop - MAX_SKIRT_DEPTH_METERS;
-                    int skirtWest = (ix > 0) ? hWest : hTop - MAX_SKIRT_DEPTH_METERS;
-                    int skirtEast = (ix + 1 < g) ? hEast : hTop - MAX_SKIRT_DEPTH_METERS;
+                    // Full-depth cliff walls (no clamping to shallow yBot) prevent sky slits on steep mountains
+                    int skirtNorth = (iz > 0) ? hNorth : hTop - boundarySkirtDepth;
+                    int skirtSouth = (iz + 1 < g) ? hSouth : hTop - boundarySkirtDepth;
+                    int skirtWest = (ix > 0) ? hWest : hTop - boundarySkirtDepth;
+                    int skirtEast = (ix + 1 < g) ? hEast : hTop - boundarySkirtDepth;
 
                     if (hTop > skirtNorth) {
-                        float ny = Math.max(yBot, (float) (skirtNorth + curvDrop));
+                        float ny = (float) (skirtNorth + curvDrop - 1.0);
                         appendQuad(xyz, rgb, fx0, yTop, fz0, fx1, yTop, fz0, fx1, ny, fz0, fx0, ny, fz0,
-                                r * 0.74f, gCol * 0.74f, b * 0.74f);
+                                r * 0.78f, gCol * 0.78f, b * 0.78f);
                         quads++;
                     }
                     if (hTop > skirtSouth) {
-                        float sy = Math.max(yBot, (float) (skirtSouth + curvDrop));
+                        float sy = (float) (skirtSouth + curvDrop - 1.0);
                         appendQuad(xyz, rgb, fx1, yTop, fz1, fx0, yTop, fz1, fx0, sy, fz1, fx1, sy, fz1,
-                                r * 0.74f, gCol * 0.74f, b * 0.74f);
+                                r * 0.78f, gCol * 0.78f, b * 0.78f);
                         quads++;
                     }
                     if (hTop > skirtWest) {
-                        float wy = Math.max(yBot, (float) (skirtWest + curvDrop));
+                        float wy = (float) (skirtWest + curvDrop - 1.0);
                         appendQuad(xyz, rgb, fx0, yTop, fz1, fx0, yTop, fz0, fx0, wy, fz0, fx0, wy, fz1,
-                                r * 0.86f, gCol * 0.86f, b * 0.86f);
+                                r * 0.88f, gCol * 0.88f, b * 0.88f);
                         quads++;
                     }
                     if (hTop > skirtEast) {
-                        float ey = Math.max(yBot, (float) (skirtEast + curvDrop));
+                        float ey = (float) (skirtEast + curvDrop - 1.0);
                         appendQuad(xyz, rgb, fx1, yTop, fz0, fx1, yTop, fz1, fx1, ey, fz1, fx1, ey, fz0,
-                                r * 0.86f, gCol * 0.86f, b * 0.86f);
+                                r * 0.88f, gCol * 0.88f, b * 0.88f);
                         quads++;
                     }
                 }

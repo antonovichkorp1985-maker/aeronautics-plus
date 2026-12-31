@@ -86,6 +86,8 @@ import dev.leeeonidys.aeronauticsplus.space.world.OrbitMapSnapshotPayload;
 import dev.leeeonidys.aeronauticsplus.space.world.StationEnterPayload;
 import dev.leeeonidys.aeronauticsplus.space.world.MarsChunkGenerator;
 import dev.leeeonidys.aeronauticsplus.space.world.MoonChunkGenerator;
+import dev.leeeonidys.aeronauticsplus.space.world.earth.CubicStratumSyncPayload;
+import dev.leeeonidys.aeronauticsplus.space.world.earth.Earth1to1ChunkGenerator;
 import dev.leeeonidys.aeronauticsplus.space.world.AsteroidChunkGenerator;
 import dev.leeeonidys.aeronauticsplus.space.world.AsteroidCollisionEvents;
 import dev.leeeonidys.aeronauticsplus.space.world.AsteroidWorld;
@@ -161,6 +163,8 @@ public final class AeronauticsPlus {
             CHUNK_GENERATORS.register("asteroid_belt", () -> AsteroidChunkGenerator.CODEC);
     public static final DeferredHolder<MapCodec<? extends ChunkGenerator>, MapCodec<MarsChunkGenerator>> MARS_CHUNK_GENERATOR =
             CHUNK_GENERATORS.register("mars", () -> MarsChunkGenerator.CODEC);
+    public static final DeferredHolder<MapCodec<? extends ChunkGenerator>, MapCodec<Earth1to1ChunkGenerator>> EARTH_1TO1_CHUNK_GENERATOR =
+            CHUNK_GENERATORS.register("earth_1to1", () -> Earth1to1ChunkGenerator.CODEC);
 
     public static final DeferredHolder<EntityType<?>, EntityType<VesselEntity>> VESSEL =
             ENTITIES.register("vessel", () -> EntityType.Builder.<VesselEntity>of(VesselEntity::new, MobCategory.MISC)
@@ -550,6 +554,10 @@ public final class AeronauticsPlus {
                 LodVoxelPatchPayload.TYPE,
                 LodVoxelPatchPayload.STREAM_CODEC,
                 LodVoxelPatchPayload::handle);
+        registrar.playToClient(
+                CubicStratumSyncPayload.TYPE,
+                CubicStratumSyncPayload.STREAM_CODEC,
+                CubicStratumSyncPayload::handle);
     }
 
     private static void onCommonSetup(FMLCommonSetupEvent event) {

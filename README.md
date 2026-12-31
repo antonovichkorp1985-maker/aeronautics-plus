@@ -1,157 +1,83 @@
-# Aeronautics Plus
+<div align="center">
 
-**Aeronautics Plus** is a modpack-specific compatibility and integration mod for Minecraft 1.21.1 / NeoForge / Java 21. It uses Create Aeronautics as one of its physical foundations, but its primary purpose is to make the technology, vehicle, physics, and progression mods in the target custom modpack work together coherently. It is not intended to be a standalone general-purpose aviation mod; its feature set is designed around the modpack’s curated combination of mods and configuration.
+# 🚀 Aeronautics Plus
 
-## Дискорд
+**First-principles aerospace, 3D aerodynamics, high-altitude Voxel LOD, and 1:1 planetary world architecture for Minecraft 1.21.1 (NeoForge)**
 
-Обсуждение, поддержка и анонсы: https://discord.gg/8aaGuc8gt8
+[![Language: English](https://img.shields.io/badge/Language-English-2ea44f?style=for-the-badge)](README.md)
+[![Язык: Русский](https://img.shields.io/badge/Язык-Русский-0969da?style=for-the-badge)](README.ru.md)
 
-Действующие технические и научные документы собраны в
-[`docs/README.md`](docs/README.md); заменённые спецификации и датированные отчёты
-находятся отдельно в `docs/archive/`.
+[![CurseForge](https://img.shields.io/badge/CurseForge-Aeronautics%20Plus-f16436?style=flat-square&logo=curseforge)](https://www.curseforge.com/minecraft/mc-mods/aeronautics-plus)
+[![GitHub Release](https://img.shields.io/github/v/release/antonovichkorp1985-maker/aeronautics-plus?style=flat-square&color=blue)](https://github.com/antonovichkorp1985-maker/aeronautics-plus/releases/latest)
+[![Minecraft](https://img.shields.io/badge/Minecraft-1.21.1%20NeoForge-orange?style=flat-square)](https://neoforged.net/)
+[![Discord](https://img.shields.io/badge/Discord-Join%20Community-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/8aaGuc8gt8)
+[![X](https://img.shields.io/badge/X-@leonid__vol32981-000000?style=flat-square&logo=x&logoColor=white)](https://x.com/leonid_vol32981)
+[![YouTube](https://img.shields.io/badge/YouTube-ChemistryCat-FF0000?style=flat-square&logo=youtube&logoColor=white)](https://www.youtube.com/@chemistrycat08414)
 
-## Роль в архитектуре сборки
+*Author: **ChemistryCat** · Mod ID: `aeronauticsplus` · Current Release: **v0.2.4***
 
-Aeronautics Plus is developed for inclusion in the project’s custom modpack, not as a standalone content expansion. The pack combines Create Aeronautics and Sable with a large science/industry foundation, vehicle and propulsion mods, and carefully scoped compatibility bridges (including KubeJS-based pack integrations). **Aeronautics Plus is the glue layer for physical vehicle systems**: it connects compatible APIs and data, fills specific integration gaps, and keeps propulsion, rotors, aerodynamics, and vessel behavior consistent across the pack. It must not duplicate the science mod’s authoritative chemistry, materials, energy systems, or progression. Optional integrations remain isolated so absent mods do not become hard dependencies. Подробный контракт и план TerraFirmaCraft:
-[`docs/architecture/COMPATIBILITY_LAYER.md`](docs/architecture/COMPATIBILITY_LAYER.md).
+</div>
 
-## Почему аддон, а не «своё»
-Части Create Aeronautics строятся на публичных (MIT) классах: `BasePropellerBlock` / `BasePropellerBlockEntity` (Sable-API `BlockEntityPropeller`) + `PropellerActorBehaviour` (тяга на корабле) + гиро-подшипник с наклоном вектора тяги (`setTilt/setStrictTilt` — основа вертолётного управления). Мы наследуем их же базовые классы — наши части автоматически дружат с подшипниками, гаечным ключом, пондерами и физикой Sable.
+---
 
-## Project direction
+## What Is Aeronautics Plus?
 
-The implementation is organized around the target modpack’s integration needs rather than a standalone aircraft feature roadmap. Existing propellers and adapters are an initial, testable integration layer. The wider development direction is to make aircraft, rotorcraft, rockets, and other physical vehicles cooperate with the pack’s chosen systems without re-implementing features already owned by Create Aeronautics, propulsion mods, or the science mod. Each optional integration must be tested both with and without its target mod, then in the actual pack configuration.
+**Aeronautics Plus** is the aerospace, astrophysics, and planetary-scale world engine being built as a core pillar of our upcoming **hardcore realistic science & engineering modpack** for Minecraft 1.21.1 (NeoForge) — engineered from day one to work together with **Fundamental Science**, **Create**, **Create Aeronautics**, **Sable**, and **TerraFirmaCraft**.
 
-## Приоритет: вертолётные системы без ненужного дублирования
+- **No lookup tables or "magic" machines** — lift, wave drag, wing sweep, sonic booms, orbital trajectories, and planetary relief emerge from fundamental physical laws rather than hardcoded per-part or per-planet tables. You get the laws of physics and modular components; you engineer the aircraft, rockets, and orbital stations yourself.
+- **Built as a unified scientific ecosystem** — Aeronautics Plus never duplicates the chemistry, thermodynamics, gas dynamics, or tectonic plate physics of **Fundamental Science**; instead, it bridges directly into Fundamental Science's aerothermal, atmospheric, and tectonic engines so flight, reentry, and planetary geology stay 100% consistent.
+- **No fantasy shortcuts** — built for a realistic planetary universe where travel happens by engineering aircraft and spacecraft, not magic portals.
 
-Обычные самолётные винты уже есть в базовой Create Aeronautics, а More Propulsion
-закрывает реактивные, турбореактивные и турбовентиляторные силовые установки. Поэтому
-существующие винты Aeronautics Plus сохраняются и могут дополнять базовые по размеру и
-характеристикам, но главная новая ветка аддона — **вертолётные системы**:
+---
 
-- несущий винт с мачтой, втулкой, автоматом перекоса и тягами изменения шага;
-- отдельный рулевой винт;
-- соосная пара винтов противоположного вращения;
-- тандемная схема из двух синхронизированных несущих модулей;
-- управление общим и циклическим шагом через возможности Create Aeronautics/Sable.
+## Why We Built Our Own Voxel LOD & High-Speed Horizon Engine
 
-Для соосной схемы недостаточно одной статической OBJ-модели: верхний и нижний роторы
-должны вращаться независимо. API Create Aeronautics 1.3.2 проверен: один block entity
-может держать два отдельных Flywheel instance с противоположными углами. Текущие
-требования находятся в
-[`docs/architecture/MICRO_ASSEMBLED_ROTOR.md`](docs/architecture/MICRO_ASSEMBLED_ROTOR.md)
-и [`docs/modeling/HELICOPTER_ROTOR_BLENDER_SPEC.md`](docs/modeling/HELICOPTER_ROTOR_BLENDER_SPEC.md),
-а генератор шаблона — в `scripts/blender/`. Ранний моноблочный proof перенесён в архив
-и не является заданием на реализацию. Игровой узел будет зарегистрирован после проверки
-экспортированных partial models. Существующие самолётные винты v0.2.x пока сохраняются
-ради совместимости и не удаляются без отдельного решения.
+Standard Minecraft chunk loading collapses the moment you build a supersonic aircraft or rocket:
+- At **Mach 3 (~1,000 m/s)** you cross ~65 chunks every second — vanilla circular chunk generation and full-height chunk columns freeze the server and exhaust RAM.
+- At high altitudes (1 km to 10+ km), vanilla's 2 km frustum and 384-block height limit hide the horizon and cut off mountain ranges completely.
 
-## Исследовательская ветка: надводные и подводные аппараты
+**Aeronautics Plus solves this at the engine level:**
+- **Seamless Vanilla-to-Horizon Voxel LOD:** Renders distant oceans, islands, and mountain ranges smoothly all the way to the horizon (180 km LOD frustum) right alongside **Sodium 0.8**, **Iris 1.8**, and **TerraFirmaCraft** — without requiring Distant Horizons.
+- **Altitude & Speed Adaptive Streaming:** Automatically scales detail (`LOD 3` through `LOD 8`), prioritizes a predictive kinematic flight corridor ahead of fast aircraft while keeping 360° coverage for balloons/airships, and disables redundant distant vanilla chunk loading at high altitude and supersonic speeds.
+- **Strictly Bounded RAM & VRAM:** Coalescing async mesh queue with pre-allocation back-pressure (`48 MiB` ready + in-flight cap, `256 MiB` VRAM eviction budget) and live `/aplod status` per-tier diagnostics.
 
-В последнем синхронизированном аудите 207 JAR специализированного аддона подводной
-физики ещё не было. Пользователь уже установил Create Deep Seas локально; его JAR пока
-не появился в Drive-папке `mods`, но RU-pack v0.11-test заранее закрывает официальный
-каталог 2.2.4 полностью. Установленный Big Water изменяет только масштаб и повторяемость
-текстур жидкостей — плавучесть, затопление, балласт и давление он не рассчитывает.
+---
 
-1. **Create Deep Seas** — подлодки, балласт, плавучесть, глубинное давление и подводные винты;
-2. **Create: High Seas** — объёмная плавучесть и затопление надводных кораблей;
-3. **Aero Ship Buoyancy** — облегчённая плавучесть по контакту корпуса с водой без полной
-   симуляции жидкости.
+## Core Systems (`v0.2.4`)
 
-Эти решения частично перекрываются, поэтому их нельзя добавлять все одновременно без
-изолированного теста совместимости с Create Aeronautics 1.3.2, Sable и текущей сборкой.
-Если готовый аддон работает стабильно, Aeronautics Plus должен добавлять совместимые
-гребные винты, рули глубины и крепления, а не копировать его балластную физику.
+### ✈️ First-Principles 3D Aerodynamics & Flight Dynamics
+- **Fundamental Science Aerothermal Bridge:** Directly queries Fundamental Science's `SupersonicAerothermodynamicsEngine` for speed of sound, shock heating, and aerothermal flight conditions.
+- **Wing Sweep & Aeroelasticity:** Normal Mach (`M * cos(sweep)`), forward vs. swept-back stall progression, aileron authority, and torsional divergence with thermal softening.
+- **Transonic Area Rule & Sonic Boom:** Whitcomb / Sears–Haack wave drag computed from arbitrary longitudinal cross-section area profiles `A(x)` and Whitham ground sonic boom overpressure.
+- **Propulsion Compressibility & Hypersonics:** Helical propeller tip-Mach wave drag crisis, hypersonic wedge-fin yaw stability, and dynamic-pressure blending between aerodynamic surfaces and RCS.
+- **Flight Control & Arrestor Dynamics:** Static margin, closed-loop angle-of-attack / G-limited pitch control, and kinetic-energy arrestor cable deceleration with tension limits.
 
-## Инженерная база реализма
+### 🌌 Astrophysics, Cosmology & Free-Build Rocketry
+- **Cosmology & Relativity:** FLRW cosmology (Hubble sphere, comoving/angular-diameter/luminosity distances, horizons), special & general relativity (Lorentz factor, relativistic Tsiolkovsky equation, Schwarzschild & Kerr horizons, gravitational redshift), and stellar/planetary radiative equilibrium.
+- **4th-Order Symplectic N-Body Propagator:** Multi-body orbital mechanics with J2 oblateness and 1PN relativistic corrections.
+- **Free-Build Rockets & Aircraft Propellers:** Multi-stage rockets compiled from modular tanks, engines, jettisonable payload fairings, crew habitats, RCS, control-moment gyros, and solar panels, plus large Create Aeronautics aircraft propellers.
 
-Начинать следует с
-[`docs/references/INTEGRATED_SCIENCE_CURRICULUM_RU.md`](docs/references/INTEGRATED_SCIENCE_CURRICULUM_RU.md) —
-это единая точка входа с prerequisites, последовательностью общего ядра, параллельными
-физико-химическими связками, отраслевыми ветвями и gates готовности. В конце программы
-находится объединённый каталог источников всех дисциплин. Каждый предметный справочник
-сохраняет собственные подробные разделы, рабочее оглавление и полный список использованных
-источников.
+---
 
-Математический фундамент вынесен в отдельный обязательный маршрут:
-[`docs/references/MATHEMATICS_STUDY_GUIDE_RU.md`](docs/references/MATHEMATICS_STUDY_GUIDE_RU.md).
-Он охватывает путь от алгебры и тригонометрии до анализа, линейной алгебры, ОДУ/PDE,
-вероятности, численных методов, оптимизации, тензоров и вариационных методов.
+## Active Roadmap: True 1:1 Scale Planetary Generation & Cubic Chunks
 
-Полный русскоязычный маршрут изучения механики, термодинамики, гидро- и аэродинамики,
-самолётов, вертолётов, соосных роторов, судов и подлодок находится в
-[`docs/references/REALISM_STUDY_GUIDE_RU.md`](docs/references/REALISM_STUDY_GUIDE_RU.md).
-Там же зафиксированы проверочные стандарты, расчётные инструменты, лестница точности,
-формулы первого этапа и матрица источников для игровых механик.
+We are actively building the next architectural leap for the modpack:
+- **1:1 Planetary Relief from Geophysics:** Generating full-scale planets (`1 block = 1 meter`, 40,075 km equatorial circumference for Earth-like worlds) directly from **Fundamental Science's tectonic plate engine**, Airy crustal isostasy, subduction trenches down to `-11 km`, and orogenic mountain belts up to `+8.85 km` — parameterized by any planet's radius, gravity, and crust/mantle densities.
+- **16×16×16 Sparse Cubic Chunks:** Replacing RAM-heavy full-height vanilla chunk columns with 32-bit vertical `16×16×16` cubic sections (zero-allocation uniform air/ocean/crust storage) to break vanilla's `-2048..+2047` height ceiling and `±30M` border limit.
+- **Realistic Universe Rules:** Disabling fantasy vanilla dimensions (The Nether & The End) along with ruined portals and End-portal strongholds so progression stays grounded in real aerospace engineering.
 
-Отдельный маршрут по общей, органической, физической и квантовой химии, полимерам,
-материаловедению, металлургии, химической технологии, электрохимии и безопасной мирной
-ядерной энергетике находится в
-[`docs/references/CHEMISTRY_MOD_STUDY_GUIDE_RU.md`](docs/references/CHEMISTRY_MOD_STUDY_GUIDE_RU.md).
-Он включает русские и международные книги, официальные базы данных, формулы,
-практические проекты, отдельные ветви нефтехимии/нефтепереработки, coordination/
-organometallic, photo/supramolecular, nano/computational chemistry и матрицу интеграции с
-уже установленными индустриальными модами.
+---
 
-Оставшиеся важные междисциплинарные области добавлены в три связанных маршрута:
+## Requirements & Compatibility
 
-- [`docs/references/MEASUREMENT_SYSTEMS_RELIABILITY_STUDY_GUIDE_RU.md`](docs/references/MEASUREMENT_SYSTEMS_RELIABILITY_STUDY_GUIDE_RU.md) — метрология, DSP, V&V/UQ,
-  systems/process engineering, надёжность, manufacturing и human factors;
-- [`docs/references/INTERFACIAL_TRANSPORT_ENERGY_STUDY_GUIDE_RU.md`](docs/references/INTERFACIAL_TRANSPORT_ENERGY_STUDY_GUIDE_RU.md) — поверхности, коллоиды, rheology,
-  многофазность, tribology, combustion, acoustics, plasma, vacuum и cryogenics;
-- [`docs/references/EARTH_MATERIALS_ENVIRONMENT_STUDY_GUIDE_RU.md`](docs/references/EARTH_MATERIALS_ENVIRONMENT_STUDY_GUIDE_RU.md) — науки о Земле, добыча/обогащение,
-  ceramics/glass/cement, электронные материалы, optics, water/environment и LCA.
+- **Minecraft:** 1.21.1
+- **Mod Loader:** NeoForge 21.1.251+ (Java 21)
+- **Required:** Create 6.0.10+, Create Aeronautics 1.3.2+ (and Sable 2.0.5+)
+- **Designed to Pair With:** Fundamental Science, TerraFirmaCraft, Sodium 0.8+, Iris 1.8+
+- **Environment:** Client & Server
 
-Общий аудит научного покрытия, приоритетов и зависимостей:
-[`docs/references/SCIENCE_COVERAGE_MAP_RU.md`](docs/references/SCIENCE_COVERAGE_MAP_RU.md).
-Карта отвечает на вопрос «что покрыто и где остаётся риск», а единая программа — «что
-учить дальше». Карта отделяет обязательное глубокое ядро от отраслевых и справочных
-областей и задаёт критерии готовности научной механики к реализации.
+---
 
-## Реактивная тяга и дубли
+## License
 
-Create Propulsion: Simulated и More Propulsion уже закрывают полноценные реактивные двигатели/сопла. Поэтому Aeronautics Plus **не должен заново добавлять те же сопла как отдельную параллельную ветку**. Наша зона, если она понадобится: крепления, мотогондолы, управляющие поверхности, KubeJS/TFMG fuel shim и совместимость этих двигателей с конструкциями Create Aeronautics.
-
-## Текущее состояние
-
-- Стабильный релиз: **v0.2.1** — рецепты и таблицы добычи для всех 10 винтов, проверки целостности ресурсов и первое обновление моделей.
-- Последний найденный публичный GitHub-пререлиз: **v0.2.2-test.118**. Его прикреплённый JAR назван `aeronauticsplus-0.2.2-test.117.jar`, то есть tag и имя файла не совпадают; проверьте артефакт перед распространением.
-- Текущая разработка после `.119` добавила Stage 4C.1: серверно-подтверждаемое исполнение одиночного burn на ORBIT_MAP, защиту от повторного `burnId`, сохранение ревизии состояния и подтверждение результата клиентскому экрану миссии. Также добавлены проверки FlightLoop liftoff и очистка SeatEntity после старта. Эти изменения ещё не опубликованы отдельным GitHub-релизом.
-- В разработке: расширение планирования/исполнения манёвров за пределы одиночного burn, интеграционные и ручные игровые проверки физики и UI в целевой сборке, балансировка и завершение модпак-специфичных мостов. Межпланетные перелёты пока не реализованы; новый development-код не следует считать проверенным только потому, что CI проходит.
-- Начат модульный слой совместимости TerraFirmaCraft 4.2.11: optional-обнаружение и расширяемые теги материалов без жёсткой зависимости от TFC API.
-- Новые модели используют отдельные задний вал, ступицу и обтекатель; 2/3/4-лопастные варианты имеют точную симметричную геометрию.
-- `Переходник вала винта` — настоящий кинетический блок: толстый вход совпадает с валом Create, узкий выход подходит к винту, RPM передаётся по общей оси, а сама муфта вращается вместе с сетью.
-- Вращаемая OBJ-модель отрисовывается block entity renderer по сглаженному кинетическому углу Create; chunk-модель содержит только текстуру частиц и не оставляет неподвижный дубликат лопастей.
-- У всех винтов отключено отсечение как у полного куба, чтобы их геометрия не скрывала грани соседних блоков.
-- Тяга и воздушный поток линейно зависят от фактических RPM вала. Коэффициенты приведены к единицам Create Aeronautics и больше не должны насыщать Sable уже на минимальной скорости.
-- Числа тяги/airflow/radius остаются стартовыми и требуют окончательной балансировки в тестовом мире.
-
-Все винты и переходник доступны в творческой вкладке Aeronautics Plus. Рецепты винтов используют расширяемые теги `aeronauticsplus:blade_materials/*`, которые сейчас делегируют древесину и металлы стандартным `minecraft:*`/`c:*` tags. Это позволяет TerraFirmaCraft и другим интеграциям добавлять материалы без замены рецептов и без жёсткой зависимости. Материал лопастей располагается вокруг `create:shaft`; переходник собирается из `create:shaft` и двух `create:andesite_alloy`.
-
-## Проверка установки
-
-1. В списке модов должна быть строка `Aeronautics Plus <версия> (aeronauticsplus)`; в `latest.log` — сообщение `Aeronautics Plus registry ready: 11 items`.
-2. В мире с командами проверить реестр напрямую:
-   - `/give @s aeronauticsplus:propeller_shaft_adapter`
-   - `/give @s aeronauticsplus:prototype_propeller`
-   - `/give @s aeronauticsplus:aluminum_three_blade_propeller`
-3. В творческом поиске искать `авиационный`, `винт` или `переходник`; отдельная вкладка называется **Aeronautics Plus** и имеет иконку алюминиевого трёхлопастного винта. Моды-организаторы вкладок могут перенести её на другую страницу.
-4. В EMI выбрать боковую страницу **Index**, а не **Craftables**, и искать `@aeronauticsplus`. Обычный поиск `Aeronautics Plus` не работает, если в EMI отключён поиск по имени мода.
-5. Рекомендуемая цепочка привода: `вал Create → толстая сторона переходника → тонкая сторона → авиационный винт`. При установке на вал переходник сам направляет узкую сторону наружу; щелчок гаечным ключом по торцу меняет стороны местами.
-6. При переключении источника между 16, 64 и 256 RPM переходник и винт должны ускоряться синхронно, а показание тяги в инженерных очках — расти приблизительно в отношении 1:4:16 после короткого сглаживания.
-
-Важно: устаревший v0.2.0 не содержит survival-рецептов и loot tables, поэтому его предметы отсутствуют на странице EMI **Craftables**. Используйте v0.2.1 или новее.
-
-## Сборка
-GitHub Actions собирает jar автоматически на каждый push (вкладка **Actions** → артефакт `aeronauticsplus-jars`).
-Локально: `gradle build` (JDK 21, Gradle 8.9).
-Проверка ресурсов без запуска Minecraft: `python3 scripts/validate_resources.py`.
-Проверка оглавлений, anchors, относительных ссылок и научных каталогов:
-`python3 scripts/validate_science_docs.py`. После изменения структуры или источников
-справочников выполнить `python3 scripts/update_science_docs_navigation.py`, затем validator.
-Исходные триангулированные OBJ-модели и 32×32-текстуры винтов воспроизводимо генерируются командой `python3 scripts/generate_propeller_models.py`; сторонние ассеты не используются.
-## Лицензии
-
-- Код — Apache-2.0. См. `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`.
-- Текстуры/модели/звуки — свои собственные. Ассеты Create Aeronautics и Valkyrien Warium — All Rights Reserved: не копируются и не воспроизводятся.
+Licensed under the **Apache License 2.0**. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). All mod assets are original.

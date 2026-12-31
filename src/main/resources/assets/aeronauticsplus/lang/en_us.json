@@ -86,5 +86,8 @@
   "screen.aeronauticsplus.mission.confirm_success": "Burn confirmed: %s",
   "screen.aeronauticsplus.mission.confirm_failure": "Burn rejected: %s",
   "screen.aeronauticsplus.orbit_map.open_mission": "Open Mission Screen",
-  "screen.aeronauticsplus.flight_hud.title": "Flight HUD"
+  "screen.aeronauticsplus.flight_hud.title": "Flight HUD",
+  "generator.aeronauticsplus.earth_1to1": "Planetary 1:1 (Aeronautics Plus)",
+  "gui.aeronauticsplus.scale_1to1.on": "1:1 Scale: ON",
+  "gui.aeronauticsplus.scale_1to1.off": "1:1 Scale: OFF"
 }

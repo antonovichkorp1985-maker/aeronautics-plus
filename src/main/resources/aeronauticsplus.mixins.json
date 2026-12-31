@@ -4,7 +4,10 @@
   "package": "dev.leeeonidys.aeronauticsplus.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
-    "VelocityAheadChunkMapMixin"
+    "VelocityAheadChunkMapMixin",
+    "WorldBorderLimitsMixin",
+    "DimensionTypeLimitsMixin",
+    "SparseChunkColumnMixin"
   ],
   "injectors": {
     "defaultRequire": 0

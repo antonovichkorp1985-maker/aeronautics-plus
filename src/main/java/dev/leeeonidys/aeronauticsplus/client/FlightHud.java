@@ -53,12 +53,25 @@ public final class FlightHud {
         return lines;
     }
 
-    /** GUI layer render: draws HUD lines top-left during flight. */
+    /** GUI layer render: draws HUD lines top-left during flight (hidden on F1). */
     public static void render(GuiGraphics graphics, float partialTick) {
-        List<String> lines = hudLines("earth", 0.0);
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.options.hideGui || mc.player == null || mc.level == null) {
+            return;
+        }
+        String dimPath = mc.level.dimension().location().getPath();
+        String bodyId = switch (dimPath) {
+            case "moon" -> "moon";
+            case "mars" -> "mars";
+            default -> "earth";
+        };
+        double trueAltAboveSea = Math.max(0.0,
+                (mc.player.getY() + LodHorizonRenderer.getActiveStratumOffsetY()) - mc.level.getSeaLevel());
+        List<String> lines = new ArrayList<>(hudLines(bodyId, trueAltAboveSea));
+        lines.add(String.format(java.util.Locale.ROOT, "Alt: %.0f m", trueAltAboveSea));
         int y = 10;
         for (String line : lines) {
-            graphics.drawString(Minecraft.getInstance().font, line, 10, y, 0xFFFFFFFF, false);
+            graphics.drawString(mc.font, line, 10, y, 0xFFFFFFFF, false);
             y += 14;
         }
     }

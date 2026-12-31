@@ -32,6 +32,16 @@ public final class ChemModIntegration {
             "io.github.antonovichkorp.chemmod.core.physics.SupersonicAerothermodynamicsEngine";
     private static final String SOLAR_IRRADIANCE_ENGINE =
             "io.github.antonovichkorp.chemmod.core.physics.SolarIrradianceEngine";
+    private static final String TECTONIC_PLATE_ENGINE =
+            "io.github.antonovichkorp.chemmod.core.physics.TectonicPlateEngine";
+
+    private static volatile boolean tectonicReflectionChecked = false;
+    private static volatile Method tectonicSampleMethod;
+    private static volatile Method tectonicGetCrustType;
+    private static volatile Method tectonicGetBoundaryDist;
+    private static volatile Method tectonicGetBoundaryType;
+    private static volatile Method tectonicGetConvergence;
+    private static volatile Method tectonicGetHazard;
 
     private static final double STEFAN_BOLTZMANN = 5.670374419e-8;
     private static final double SUTTON_GRAVES_AIR = 1.7415e-4;
@@ -55,6 +65,64 @@ public final class ChemModIntegration {
     /** Whether ChemMod's SolarIrradianceEngine is available. */
     public static boolean isSolarIrradianceEnginePresent() {
         return isClassPresent(SOLAR_IRRADIANCE_ENGINE);
+    }
+
+    /** Whether ChemMod's TectonicPlateEngine is available. */
+    public static boolean isTectonicPlateEnginePresent() {
+        return isClassPresent(TECTONIC_PLATE_ENGINE);
+    }
+
+    /**
+     * Query ChemMod's {@code TectonicPlateEngine.sampleTectonics(worldSeed, x, z)} via cached
+     * reflection handles (zero per-call reflection lookup overhead). Returns {@code null} when
+     * ChemMod is not installed.
+     */
+    public static TectonicPlateSnapshot sampleTectonicPlate(long worldSeed, double blockX, double blockZ) {
+        if (!tectonicReflectionChecked) {
+            tectonicReflectionChecked = true;
+            try {
+                Class<?> engine = Class.forName(TECTONIC_PLATE_ENGINE);
+                Method sample = engine.getMethod("sampleTectonics", long.class, double.class, double.class);
+                Class<?> sampleClass = sample.getReturnType();
+                tectonicGetCrustType = sampleClass.getMethod("getCrustType");
+                tectonicGetBoundaryDist = sampleClass.getMethod("getDistanceToBoundaryBlocks");
+                tectonicGetBoundaryType = sampleClass.getMethod("getBoundaryType");
+                tectonicGetConvergence = sampleClass.getMethod("getRelativeConvergenceCmPerYear");
+                tectonicGetHazard = sampleClass.getMethod("getTectonicHazardIndex");
+                tectonicSampleMethod = sample;
+            } catch (Throwable ignored) {
+                tectonicSampleMethod = null;
+            }
+        }
+        Method sample = tectonicSampleMethod;
+        if (sample == null) {
+            return null;
+        }
+        try {
+            Object res = sample.invoke(null, worldSeed, blockX, blockZ);
+            if (res == null) {
+                return null;
+            }
+            Object crustEnum = tectonicGetCrustType.invoke(res);
+            boolean continental = crustEnum != null && crustEnum.toString().contains("CONTINENTAL");
+            double dist = ((Number) tectonicGetBoundaryDist.invoke(res)).doubleValue();
+            Object bType = tectonicGetBoundaryType.invoke(res);
+            String boundaryName = (bType == null) ? "INTRAPLATE_STABLE" : bType.toString();
+            double convCmPerYr = ((Number) tectonicGetConvergence.invoke(res)).doubleValue();
+            double hazard = ((Number) tectonicGetHazard.invoke(res)).doubleValue();
+            return new TectonicPlateSnapshot(continental, dist, boundaryName, convCmPerYr, hazard, true);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    public record TectonicPlateSnapshot(
+            boolean continentalCrust,
+            double distanceToBoundaryBlocks,
+            String boundaryType,
+            double relativeConvergenceCmPerYear,
+            double tectonicHazardIndex,
+            boolean fromChemMod) {
     }
 
     /** Returns a ChemMod-backed mass provider when ChemMod is present, otherwise the default. */

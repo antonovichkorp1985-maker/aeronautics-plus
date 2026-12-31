@@ -4,6 +4,8 @@ import dev.leeeonidys.aeronauticsplus.AeronauticsPlus;
 import dev.leeeonidys.aeronauticsplus.space.core.Vector3d;
 import dev.leeeonidys.aeronauticsplus.space.lod.LodRegionDiskCache;
 import dev.leeeonidys.aeronauticsplus.space.lod.PredictiveFlightCorridor;
+import dev.leeeonidys.aeronauticsplus.space.world.earth.Earth1to1ChunkGenerator;
+import dev.leeeonidys.aeronauticsplus.space.world.earth.Earth1to1ReliefModel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.QuartPos;
@@ -342,9 +344,21 @@ public final class ServerWorldLodGenerator {
                         int xBase = originX + ix * cellSize;
                         int idx = iz * PATCH_GRID_SIZE + ix;
 
-                        int rawY;
                         int cx = xBase + (cellSize / 2);
                         int cz = zBase + (cellSize / 2);
+                        if (generator instanceof Earth1to1ChunkGenerator earthGen) {
+                            // True 1:1 Earth relief (-11 034 m .. +8 849 m) directly from tectonic model
+                            Earth1to1ReliefModel.EarthSample sample = earthGen.sampleTrue1to1(randomState, cx, cz);
+                            int trueY = (int) Math.floor(sample.elevationMeters());
+                            heights[idx] = Math.max(trueY, seaLevel);
+                            int r = Math.max(0, Math.min(255, Math.round(sample.red() * 255.0f)));
+                            int g = Math.max(0, Math.min(255, Math.round(sample.green() * 255.0f)));
+                            int b = Math.max(0, Math.min(255, Math.round(sample.blue() * 255.0f)));
+                            colors[idx] = (r << 16) | (g << 8) | b;
+                            continue;
+                        }
+
+                        int rawY;
                         if (key.lodLevel() >= 5) {
                             int q = Math.max(1, cellSize / 4);
                             int y1 = sampleHeightFast(generator, level, randomState, xBase + q, zBase + q, tfcHeightFillerCache);
@@ -429,7 +443,7 @@ public final class ServerWorldLodGenerator {
                     QuartPos.fromBlock(wz),
                     randomState.sampler());
             Biome biome = holder.value();
-            if (biome.coldEnoughToSnow(new BlockPos(wx, rawY, wz)) || altAboveSea > 130) {
+            if (biome.coldEnoughToSnow(new BlockPos(wx, rawY, wz))) {
                 return applyJitter(0xE2EAF2, jitter);
             }
             if (altAboveSea > 92) {
@@ -472,13 +486,14 @@ public final class ServerWorldLodGenerator {
             float rainMm = ((Number) tfcGetRainfall.invoke(chunkData, lx, lz)).floatValue();
             String forest = String.valueOf(tfcGetForestType.invoke(chunkData));
 
-            // Lapse rate cooling with altitude (~0.6°C per 10m in game scale)
-            float localTemp = tempC - (altAboveSea * 0.16f);
-            if (localTemp < -3.5f || altAboveSea > 135) {
-                return applyJitter(0xE4ECF4, jitter); // Snow peak
+            // Real TFC/tropospheric altitude lapse rate (~1.6°C per 100 m in TFC scale; was 0.16f = 16°C/100m!)
+            // Snow requires BOTH sub-freezing local temperature AND sufficient precipitation — no fake white caps on warm cliffs.
+            float localTemp = tempC - (altAboveSea * 0.016f);
+            if (localTemp < -2.0f && rainMm > 60.0f) {
+                return applyJitter(0xE4ECF4, jitter); // True snow peak
             }
-            if (altAboveSea > 90) {
-                return applyJitter(0x7A7E82, jitter); // Alpine rock
+            if (altAboveSea > 95) {
+                return applyJitter(0x7A7E82, jitter); // Bare alpine rock (no fake snow)
             }
             if (altAboveSea <= 2 && rainMm < 360.0f) {
                 return applyJitter(0xC5B58C, jitter); // Sandy TFC shoreline

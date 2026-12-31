@@ -1,0 +1,10 @@
+{
+  "type": "aeronauticsplus:earth_1to1",
+  "generator": {
+    "type": "aeronauticsplus:earth_1to1",
+    "biome_source": {
+      "type": "minecraft:fixed",
+      "biome": "minecraft:plains"
+    }
+  }
+}
