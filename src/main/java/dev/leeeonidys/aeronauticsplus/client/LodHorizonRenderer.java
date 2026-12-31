@@ -63,7 +63,7 @@ import java.util.concurrent.Executors;
 @EventBusSubscriber(modid = AeronauticsPlus.MODID, bus = EventBusSubscriber.Bus.GAME, value = Dist.CLIENT)
 public final class LodHorizonRenderer {
     private static final float LOD_NEAR_PLANE = 64.0f;
-    private static final float LOD_FAR_PLANE = 180_000.0f;
+    private static final float LOD_FAR_PLANE = 260_000.0f;
     private static final int MAX_SKIRT_DEPTH_METERS = 18;
     private static final int REGION_SHIFT = 2; // 4x4 patches per GPU VBO region
     private static final int REGION_PATCHES_SIDE = 1 << REGION_SHIFT;
@@ -104,8 +104,8 @@ public final class LodHorizonRenderer {
     private static boolean loggedFirstVbo = false;
 
     // Lightweight per-frame telemetry for /aplod status diagnostics
-    private static final int[] LAST_DRAWN_BY_LOD = new int[9];
-    private static final int[] LAST_CULLED_BY_LOD = new int[9];
+    private static final int[] LAST_DRAWN_BY_LOD = new int[11];
+    private static final int[] LAST_CULLED_BY_LOD = new int[11];
     private static final Map<RegionKey, Boolean> LAST_FRUSTUM_VIS = new ConcurrentHashMap<>();
     private static volatile double lastCamX = Double.NaN;
     private static volatile double lastCamY = Double.NaN;
@@ -287,8 +287,8 @@ public final class LodHorizonRenderer {
         double effectiveCamY = camPos.y + activeStratumOffsetY;
         Frustum frustum = new Frustum(event.getModelViewMatrix(), extendedProj);
         frustum.prepare(camPos.x, effectiveCamY, camPos.z);
-        int[] drawnByLod = new int[9];
-        int[] culledByLod = new int[9];
+        int[] drawnByLod = new int[11];
+        int[] culledByLod = new int[11];
         int drawn = 0;
 
         // Pass 1: coarse & continuous fallback sheet (LOD 5..8) in back depth slice [0.99995, 0.999995].
@@ -391,14 +391,14 @@ public final class LodHorizonRenderer {
     /** Full diagnostic breakdown for /aplod status (also logged to latest.log). */
     public static String formatDetailedDiagnostics(
             Map<LodHorizonClientRuntime.ClientPatchKey, LodVoxelPatchPayload> patches) {
-        int[] patchByLod = new int[9];
+        int[] patchByLod = new int[11];
         for (LodHorizonClientRuntime.ClientPatchKey pk : patches.keySet()) {
             int l = pk.lodLevel();
             if (l >= 0 && l < patchByLod.length) {
                 patchByLod[l]++;
             }
         }
-        int[] gpuByLod = new int[9];
+        int[] gpuByLod = new int[11];
         for (RegionKey rk : GPU_REGIONS.keySet()) {
             int l = rk.lodLevel();
             if (l >= 0 && l < gpuByLod.length) {
@@ -412,9 +412,11 @@ public final class LodHorizonRenderer {
                 scheduledSnapX, scheduledSnapZ, lastRenderDistChunks,
                 lastVanillaNear, lastVanillaFar, lastFogStartBefore, lastFogEndBefore));
         sb.append("\nTiers (patches/gpu/drawn/culled):");
-        for (int l = 3; l <= 8; l++) {
-            sb.append(String.format(java.util.Locale.ROOT,
-                    " L%d=%d/%d/%d/%d", l, patchByLod[l], gpuByLod[l], LAST_DRAWN_BY_LOD[l], LAST_CULLED_BY_LOD[l]));
+        for (int l = 3; l <= 10; l++) {
+            if (patchByLod[l] > 0 || gpuByLod[l] > 0 || LAST_DRAWN_BY_LOD[l] > 0 || l <= 8) {
+                sb.append(String.format(java.util.Locale.ROOT,
+                        " L%d=%d/%d/%d/%d", l, patchByLod[l], gpuByLod[l], LAST_DRAWN_BY_LOD[l], LAST_CULLED_BY_LOD[l]));
+            }
         }
         if (Double.isFinite(lastCamX) && Double.isFinite(lastCamZ)) {
             double lookHoriz = Math.hypot(lastLookX, lastLookZ);
@@ -630,6 +632,7 @@ public final class LodHorizonRenderer {
             int cell = patch.cellSizeMeters();
             int ox = patch.originX();
             int oz = patch.originZ();
+            int seaLevel = patch.seaLevel();
             int[] heights = patch.heights();
             int[] colors = patch.rgbColors();
 
@@ -678,15 +681,20 @@ public final class LodHorizonRenderer {
                     float baseB = Math.min(1.0f, ((packed & 0xFF) / 255.0f) * sunShade);
 
                     double horizDist = Math.hypot(cx - snapX, cz - snapZ);
+                    double outerHorizonForHaze = Math.max(LodAltitudeProfile.CURRENT_MAX_HORIZON_METERS, outerHalf);
                     float haze = LodAltitudeProfile.computeHorizonHaze(
-                            horizDist, boxDist, hazeStart, hazeRange, LodAltitudeProfile.CURRENT_MAX_HORIZON_METERS);
+                            horizDist, boxDist, hazeStart, hazeRange, outerHorizonForHaze);
                     float r = baseR * (1.0f - haze) + fogCol[0] * haze;
                     float gCol = baseG * (1.0f - haze) + fogCol[1] * haze;
                     float b = baseB * (1.0f - haze) + fogCol[2] * haze;
 
                     double curvDrop = PlanetaryReliefSampler.curvatureDropMeters(bodyId, horizDist);
                     double worldYTop = hTop + curvDrop - (fallbackFill ? 0.75 : 0.0);
-                    int boundarySkirtDepth = Math.min(512, Math.max(MAX_SKIRT_DEPTH_METERS, cell * 2));
+                    // Flat ocean cells sit at uniform seaLevel across adjacent patches; skipping deep dark
+                    // boundary skirts on flat water eliminates the 512 m patch-grid artifact and cuts ocean quads.
+                    int boundarySkirtDepth = (hTop <= seaLevel)
+                            ? 0
+                            : Math.min(512, Math.max(MAX_SKIRT_DEPTH_METERS, cell * 2));
                     int minNeighborH = Math.min(Math.min(hNorth, hSouth), Math.min(hWest, hEast));
                     double worldYBot = Math.min(worldYTop - boundarySkirtDepth, minNeighborH + curvDrop - 1.0);
 

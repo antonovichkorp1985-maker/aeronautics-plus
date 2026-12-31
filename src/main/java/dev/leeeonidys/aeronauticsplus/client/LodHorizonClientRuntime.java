@@ -34,7 +34,7 @@ import java.util.concurrent.atomic.AtomicLong;
 @EventBusSubscriber(modid = AeronauticsPlus.MODID, bus = EventBusSubscriber.Bus.GAME, value = Dist.CLIENT)
 public final class LodHorizonClientRuntime {
     private static final int MAX_CLIENT_PATCHES = 8_192;
-    private static final double EVICT_DISTANCE_METERS = 52_000.0;
+    private static final double EVICT_DISTANCE_METERS = 195_000.0;
 
     private static final Map<ClientPatchKey, LodVoxelPatchPayload> PATCHES = new ConcurrentHashMap<>();
     private static final AtomicLong PATCH_VERSION = new AtomicLong();

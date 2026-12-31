@@ -2,6 +2,7 @@ package dev.leeeonidys.aeronauticsplus.space.world;
 
 import dev.leeeonidys.aeronauticsplus.AeronauticsPlus;
 import dev.leeeonidys.aeronauticsplus.space.core.Vector3d;
+import dev.leeeonidys.aeronauticsplus.space.lod.LodAltitudeProfile;
 import dev.leeeonidys.aeronauticsplus.space.lod.LodRegionDiskCache;
 import dev.leeeonidys.aeronauticsplus.space.lod.PredictiveFlightCorridor;
 import dev.leeeonidys.aeronauticsplus.space.world.earth.Earth1to1ChunkGenerator;
@@ -55,14 +56,14 @@ public final class ServerWorldLodGenerator {
     public static final int GRID_SNAP_METERS = 256;
     /** Coarse full-coverage fallback tier (32 m cells, 256 m/patch) generated first to prevent holes. */
     public static final int FALLBACK_LOD_LEVEL = 5;
-    /** Supported LOD tiers: LOD 3 (8 m) .. LOD 8 (256 m, ~45 km horizon). */
-    private static final int[] ALL_LOD_LEVELS = {3, 4, 5, 6, 7, 8};
+    /** Supported LOD tiers: LOD 3 (8 m) .. LOD 10 (1024 m, ~180 km high-altitude horizon). */
+    private static final int[] ALL_LOD_LEVELS = {3, 4, 5, 6, 7, 8, 9, 10};
 
     private static final int MAX_SENDS_PER_TICK_PER_PLAYER = 24;
     private static final int MAX_IN_FLIGHT_PATCHES = 36;
     private static final int MAX_CACHE_SIZE = 20_480;
     private static final int DISK_FLUSH_INTERVAL_TICKS = 600;
-    private static final double PRUNE_SENT_DISTANCE_METERS = 48_000.0;
+    private static final double PRUNE_SENT_DISTANCE_METERS = 195_000.0;
 
     private static final PredictiveFlightCorridor CORRIDOR = PredictiveFlightCorridor.defaultCorridor();
     private static final Map<PatchKey, LodVoxelPatchPayload> CACHE = new ConcurrentHashMap<>();
@@ -89,21 +90,13 @@ public final class ServerWorldLodGenerator {
     }
 
     /**
-     * Select the finest active LOD level based on altitude above sea level and speed:
-     * <ul>
-     *   <li>Surface / low flight ({@code alt < 300 m, speed < 45 m/s}): {@code LOD 3} (8 m cells)</li>
-     *   <li>High altitude ({@code >= 300 m}) or fast flight: {@code LOD 4} (16 m cells)</li>
-     *   <li>Very high altitude ({@code >= 900 m}) or supersonic ({@code >= 250 m/s}): {@code LOD 5} (32 m cells)</li>
-     * </ul>
+     * Select the finest active LOD level based on altitude above sea level and speed.
+     * Delegates to {@link LodAltitudeProfile#selectClientBaseLod(double, double)} so server
+     * patch generation and client mesh rendering ALWAYS agree on {@code baseLod} (preventing
+     * high-altitude holes underneath the player when climbing above 1,200 m or 3,500 m).
      */
     public static int selectBaseLodLevel(double altitudeAboveSeaMeters, double speedMetersPerSecond) {
-        if (speedMetersPerSecond >= 250.0 || altitudeAboveSeaMeters >= 900.0) {
-            return 5;
-        }
-        if (speedMetersPerSecond >= 45.0 || altitudeAboveSeaMeters >= 300.0) {
-            return 4;
-        }
-        return 3;
+        return LodAltitudeProfile.selectClientBaseLod(altitudeAboveSeaMeters, speedMetersPerSecond);
     }
 
     /** Snap a world coordinate to the nearest {@link #GRID_SNAP_METERS} grid centre. */
@@ -113,30 +106,18 @@ public final class ServerWorldLodGenerator {
 
     /**
      * Outer Chebyshev square half-extent (metres, multiple of 256) for a given {@code lodLevel}.
-     * Adjacent tiers share exact powers-of-two boundaries so there is never an overlap or gap.
+     * Delegates to {@link LodAltitudeProfile#squareOuterHalfExtentMeters(int)}.
      */
     public static double squareOuterHalfExtentMeters(int lodLevel) {
-        return switch (lodLevel) {
-            case 2 -> 512.0;
-            case 3 -> 1_024.0;
-            case 4 -> 2_048.0;
-            case 5 -> 4_608.0;
-            case 6 -> 10_240.0;
-            case 7 -> 22_528.0;
-            default -> 45_056.0;
-        };
+        return LodAltitudeProfile.squareOuterHalfExtentMeters(lodLevel);
     }
 
     /**
      * Inner Chebyshev square half-extent (metres) for {@code lodLevel} given {@code baseLod}.
-     * For {@code lodLevel == baseLod}, returns {@code 0.0} so LOD covers directly underneath the
-     * player (hardware depth buffer lets loaded real chunks win in front and fills every unloaded pixel!).
+     * Delegates to {@link LodAltitudeProfile#squareInnerHalfExtentMeters(int, int)}.
      */
     public static double squareInnerHalfExtentMeters(int lodLevel, int baseLod) {
-        if (lodLevel <= baseLod) {
-            return 0.0;
-        }
-        return squareOuterHalfExtentMeters(lodLevel - 1);
+        return LodAltitudeProfile.squareInnerHalfExtentMeters(lodLevel, baseLod);
     }
 
     @SubscribeEvent
@@ -259,14 +240,23 @@ public final class ServerWorldLodGenerator {
         double halfCone = CORRIDOR.reachableConeHalfAngleRadians(speed);
 
         List<PatchCandidate> result = new ArrayList<>();
+        double altEst = Math.max(0.0, pos.y() - 63.0);
         for (int lod : ALL_LOD_LEVELS) {
             if (lod < baseLod) {
                 continue;
             }
+            // Only stream ultra-long-range L9 (90 km) and L10 (180 km) at altitude / high speed (0 cost on ground!)
+            if (lod == 9 && altEst < 350.0 && speed < 60.0) {
+                continue;
+            }
+            if (lod >= 10 && altEst < 1_200.0 && speed < 150.0) {
+                continue;
+            }
             int cellSize = 1 << lod;
             int span = PATCH_GRID_SIZE * cellSize;
-            // Always cover 0..outerHalf for FALLBACK_LOD_LEVEL (LOD 5) so there is NEVER a hole under the player!
-            double innerHalf = (lod == FALLBACK_LOD_LEVEL) ? 0.0 : squareInnerHalfExtentMeters(lod, baseLod);
+            int activeFallbackLod = LodAltitudeProfile.activeFallbackLod(baseLod);
+            // Always cover 0..outerHalf for the active fallback tier so there is NEVER a hole under the player!
+            double innerHalf = (lod == activeFallbackLod) ? 0.0 : squareInnerHalfExtentMeters(lod, baseLod);
             double outerHalf = squareOuterHalfExtentMeters(lod);
             int radiusPatches = (int) Math.ceil(outerHalf / span) + 1;
 
@@ -284,8 +274,8 @@ public final class ServerWorldLodGenerator {
                         continue;
                     }
                     double euclid = Math.hypot(cx - pos.x(), cz - pos.z());
-                    // Prioritize coarse FALLBACK_LOD_LEVEL (LOD 5) first so solid continuous ground appears immediately
-                    double priority = (lod == FALLBACK_LOD_LEVEL && euclid < 4_608.0) ? (euclid * 0.25) : euclid;
+                    // Prioritize active fallback tier directly beneath the player first so ground fills immediately
+                    double priority = (lod == activeFallbackLod && euclid < outerHalf) ? (euclid * 0.25) : euclid;
                     if (speed > 35.0 && forwardMag > 1.0 && euclid > 512.0) {
                         double cosA = ((cx - pos.x()) * forward.x() + (cz - pos.z()) * forward.z())
                                 / (euclid * forwardMag);

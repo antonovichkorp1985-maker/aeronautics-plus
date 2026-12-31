@@ -10,10 +10,63 @@ package dev.leeeonidys.aeronauticsplus.space.lod;
  * cut-off).</p>
  */
 public final class LodAltitudeProfile {
-    /** Current server-streamed outer square half-extent (LOD 8 = 45,056 m). */
+    /** Ground/low-flight outer square half-extent (LOD 8 = 45,056 m). */
     public static final double CURRENT_MAX_HORIZON_METERS = 45_056.0;
+    /** High-altitude outer square half-extent (LOD 10 = 180,224 m). */
+    public static final double HIGH_ALTITUDE_MAX_HORIZON_METERS = 180_224.0;
+
+    /** Active outer LOD horizon radius (m) scaling smoothly from 45 km (ground) -> 90 km (L9) -> 180 km (L10). */
+    public static double activeMaxHorizonMeters(double altitudeAboveSeaMeters, double speedMetersPerSecond) {
+        double alt = Math.max(0.0, altitudeAboveSeaMeters);
+        double spd = Math.max(0.0, speedMetersPerSecond);
+        if (alt >= 1_200.0 || spd >= 150.0) {
+            return HIGH_ALTITUDE_MAX_HORIZON_METERS;
+        }
+        if (alt >= 350.0 || spd >= 60.0) {
+            return 90_112.0;
+        }
+        return CURRENT_MAX_HORIZON_METERS;
+    }
 
     private LodAltitudeProfile() {
+    }
+
+    /** Coarse full-coverage fallback tier at low altitudes (32 m cells). */
+    public static final int MIN_FALLBACK_LOD_LEVEL = 5;
+
+    /**
+     * Outer Chebyshev square half-extent (metres, multiple of 256) for a given {@code lodLevel}.
+     * Adjacent tiers share exact powers-of-two boundaries so there is never an overlap or gap.
+     */
+    public static double squareOuterHalfExtentMeters(int lodLevel) {
+        return switch (lodLevel) {
+            case 2 -> 512.0;
+            case 3 -> 1_024.0;
+            case 4 -> 2_048.0;
+            case 5 -> 4_608.0;
+            case 6 -> 10_240.0;
+            case 7 -> 22_528.0;
+            case 8 -> 45_056.0;
+            case 9 -> 90_112.0;
+            default -> 180_224.0;
+        };
+    }
+
+    /**
+     * Inner Chebyshev square half-extent (metres) for {@code lodLevel} given {@code baseLod}.
+     * For {@code lodLevel <= baseLod}, returns {@code 0.0} so the active base LOD covers directly
+     * underneath the player (never leaving a high-altitude hole).
+     */
+    public static double squareInnerHalfExtentMeters(int lodLevel, int baseLod) {
+        if (lodLevel <= baseLod) {
+            return 0.0;
+        }
+        return squareOuterHalfExtentMeters(lodLevel - 1);
+    }
+
+    /** Active full-coverage fallback LOD tier (always {@code >= baseLod} so 0 m is covered). */
+    public static int activeFallbackLod(int baseLod) {
+        return Math.max(MIN_FALLBACK_LOD_LEVEL, baseLod);
     }
 
     /**
@@ -83,9 +136,10 @@ public final class LodAltitudeProfile {
             float altitudeClarityFactor) {
         double alt = Math.max(0.0, altitudeAboveSeaMeters);
         double vanillaDistM = Math.max(64.0, vanillaRenderDistanceChunks * 16.0);
+        double maxHorizon = activeMaxHorizonMeters(alt, 0.0);
         // At ground level, start soft haze near the outer vanilla ring; at altitude, push out with clarity
-        float near = (float) Math.max(vanillaDistM * 0.85, Math.min(8_000.0, 400.0 + alt * 2.5) * altitudeClarityFactor);
-        float far = (float) Math.min(CURRENT_MAX_HORIZON_METERS, Math.max(near + 2_000.0, 16_000.0 * altitudeClarityFactor));
+        float near = (float) Math.max(vanillaDistM * 0.85, Math.min(18_000.0, 400.0 + alt * 3.0) * altitudeClarityFactor);
+        float far = (float) Math.min(maxHorizon, Math.max(near + 2_000.0, 22_000.0 * altitudeClarityFactor));
         return new FogPlanes(near, far);
     }
 

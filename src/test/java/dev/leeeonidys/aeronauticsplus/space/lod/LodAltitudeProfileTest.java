@@ -53,4 +53,25 @@ class LodAltitudeProfileTest {
         assertEquals(112_885.0, LodAltitudeProfile.geometricHorizonMeters(6_371_000.0, 1_000.0), 250.0);
         assertEquals(357_100.0, LodAltitudeProfile.geometricHorizonMeters(6_371_000.0, 10_000.0), 500.0);
     }
+
+    @Test
+    void activeFallbackAndBaseLodAlwaysCoverDirectlyUnderneathPlayerAtHighAltitude() {
+        double[][] samples = {
+                {0.0, 0.0},
+                {220.0, 10.0},
+                {900.0, 0.0},
+                {1_944.0, 0.0},
+                {4_000.0, 0.0},
+                {500.0, 1_020.0}
+        };
+        for (double[] s : samples) {
+            int baseLod = LodAltitudeProfile.selectClientBaseLod(s[0], s[1]);
+            int fallbackLod = LodAltitudeProfile.activeFallbackLod(baseLod);
+            assertTrue(fallbackLod >= baseLod,
+                    "Fallback LOD must never be dropped below baseLod at alt=" + s[0]);
+            assertEquals(0.0, LodAltitudeProfile.squareInnerHalfExtentMeters(baseLod, baseLod), 1e-6,
+                    "Active baseLod must cover 0 m directly underneath the player");
+            assertTrue(LodAltitudeProfile.squareOuterHalfExtentMeters(baseLod) > 0.0);
+        }
+    }
 }

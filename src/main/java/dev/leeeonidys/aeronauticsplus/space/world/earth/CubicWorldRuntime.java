@@ -8,6 +8,7 @@ import dev.leeeonidys.aeronauticsplus.space.cubic.CubicEarthTerrainGenerator;
 import dev.leeeonidys.aeronauticsplus.space.cubic.CubicRegionDiskCache;
 import dev.leeeonidys.aeronauticsplus.space.cubic.CubicSection;
 import dev.leeeonidys.aeronauticsplus.space.cubic.CubicWorldStorage;
+import dev.leeeonidys.aeronauticsplus.space.cubic.SparseSectionStats;
 import dev.leeeonidys.aeronauticsplus.space.integration.ChemModIntegration;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -221,7 +222,8 @@ public final class CubicWorldRuntime {
                     CubicRegionDiskCache dc = diskCache;
                     String msg = String.format(Locale.ROOT,
                             "AP Cubic 1:1 | dim=%s | Y=%.1fm (surface=%dm, range=[%d..%d]) | cube=(%d,%d,%d)\n"
-                                    + "Storage: cubes=%d heap=%.2f MiB diskRegions=%d | Tectonics=%s | 1:1=%s",
+                                    + "Storage: cubes=%d heap=%.2f MiB diskRegions=%d | Tectonics=%s | 1:1=%s\n"
+                                    + "COW Sparse Sections: pooled=%d cow=%d compacted=%d saved~%.2f MiB",
                             level.dimension().location(),
                             player.getY(), realSurfY,
                             level.getMinBuildHeight(), level.getMaxBuildHeight(),
@@ -230,7 +232,11 @@ public final class CubicWorldRuntime {
                             STORAGE.estimatedHeapBytes() / (1024.0 * 1024.0),
                             dc == null ? 0 : dc.loadedRegionCount(),
                             fsPlates ? "FundamentalScience" : "Standalone",
-                            PlanetaryScaleSettings.isActiveServer1to1() ? "ON" : "OFF");
+                            PlanetaryScaleSettings.isActiveServer1to1() ? "ON" : "OFF",
+                            SparseSectionStats.pooledEmptyCount(),
+                            SparseSectionStats.copyOnWritePromotions(),
+                            SparseSectionStats.compactedToEmptyCount(),
+                            SparseSectionStats.estimatedSavedBytes() / (1024.0 * 1024.0));
                     ctx.getSource().sendSuccess(() -> Component.literal(msg), false);
                     return 1;
                 }))

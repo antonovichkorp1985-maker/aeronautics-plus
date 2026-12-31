@@ -83,4 +83,20 @@ final class CubicStrataAndDiskCacheTest {
         assertEquals(CubicSection.MAT_AIR, readDense.get().get(14, 15, 12));
         assertEquals(CubicSection.MAT_STONE, readDense.get().get(0, 0, 0));
     }
+
+    @Test
+    void sparseSectionStatsTracksPoolingPromotionsAndCompaction() {
+        SparseSectionStats.reset();
+        SparseSectionStats.recordPooledEmpty();
+        SparseSectionStats.recordPooledEmpty();
+        SparseSectionStats.recordPooledEmpty();
+        SparseSectionStats.recordCopyOnWrite();
+        SparseSectionStats.recordCompactedToEmpty();
+
+        assertEquals(3L, SparseSectionStats.pooledEmptyCount());
+        assertEquals(1L, SparseSectionStats.copyOnWritePromotions());
+        assertEquals(1L, SparseSectionStats.compactedToEmptyCount());
+        assertEquals(3L, SparseSectionStats.netActivePooledSections());
+        assertEquals(3L * SparseSectionStats.ESTIMATED_BYTES_PER_CONTAINER, SparseSectionStats.estimatedSavedBytes());
+    }
 }
