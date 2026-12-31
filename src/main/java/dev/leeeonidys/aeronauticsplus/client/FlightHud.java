@@ -1,10 +1,13 @@
 package dev.leeeonidys.aeronauticsplus.client;
 
 import dev.leeeonidys.aeronauticsplus.space.core.CrewStageSlice;
+import dev.leeeonidys.aeronauticsplus.space.cubic.VerticalZoneManager;
+import dev.leeeonidys.aeronauticsplus.space.integration.ChemModIntegration;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Stage 4A.3: flight HUD. Crew status and O2 reserve drawn from
@@ -65,10 +68,29 @@ public final class FlightHud {
             case "mars" -> "mars";
             default -> "earth";
         };
-        double trueAltAboveSea = Math.max(0.0,
-                (mc.player.getY() + LodHorizonRenderer.getActiveStratumOffsetY()) - mc.level.getSeaLevel());
+        double trueY = mc.player.getY() + LodHorizonRenderer.getActiveStratumOffsetY();
+        double relSea = trueY - mc.level.getSeaLevel();
+        double trueAltAboveSea = Math.max(0.0, relSea);
+        int zone = VerticalZoneManager.zoneForTrueY((int) Math.floor(trueY));
         List<String> lines = new ArrayList<>(hudLines(bodyId, trueAltAboveSea));
-        lines.add(String.format(java.util.Locale.ROOT, "Alt: %.0f m", trueAltAboveSea));
+        if (relSea >= 0.0) {
+            lines.add(zone == 0
+                    ? String.format(Locale.ROOT, "Alt: %.0f m", trueAltAboveSea)
+                    : String.format(Locale.ROOT, "Alt: %.0f m (Z%+d)", trueAltAboveSea, zone));
+        } else {
+            double depthM = -relSea;
+            lines.add(zone == 0
+                    ? String.format(Locale.ROOT, "Depth: %.0f m", depthM)
+                    : String.format(Locale.ROOT, "Depth: %.0f m (Z%+d)", depthM, zone));
+            if (mc.player.isUnderWater()) {
+                double hydroMPa = ChemModIntegration.hydrostaticPressureMPa(depthM, 1_030.0, 9.80665);
+                lines.add(String.format(Locale.ROOT, "Hydro P: %.2f MPa", hydroMPa));
+            } else if (depthM >= 16.0) {
+                var interior = ChemModIntegration.samplePlanetaryInterior(depthM);
+                lines.add(String.format(Locale.ROOT, "Crust: %.0f C | %.1f MPa",
+                        interior.temperatureCelsius(), interior.pressureMPa()));
+            }
+        }
         int y = 10;
         for (String line : lines) {
             graphics.drawString(mc.font, line, 10, y, 0xFFFFFFFF, false);

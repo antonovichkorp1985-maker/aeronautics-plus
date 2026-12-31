@@ -143,5 +143,48 @@ final class CubicStrataAndDiskCacheTest {
         assertEquals("CRUST", kolaInterior.layerName());
         assertTrue(kolaInterior.temperatureCelsius() > 280.0 && kolaInterior.temperatureCelsius() < 360.0);
         assertTrue(kolaInterior.pressureMPa() > 300.0 && kolaInterior.pressureMPa() < 400.0);
+
+        // Mariana Trench (11,034 m) ocean hydrostatic pressure: ~111.5 MPa (~1,100 atm)
+        double marianaHydroMPa = dev.leeeonidys.aeronauticsplus.space.integration.ChemModIntegration
+                .hydrostaticPressureMPa(11_034.0, 1_030.0, 9.80665);
+        assertEquals(111.45, marianaHydroMPa, 1.0);
+
+        // Kola SG-3 (12,262 m) borehole drilling physics: steel snaps under self-weight, titanium survives tensile stress
+        var steelKola = dev.leeeonidys.aeronauticsplus.space.integration.ChemModIntegration
+                .evaluateDeepBoreholeDrilling(12_262.0, 18.0, 7_850.0, 700.0, 1_350.0, 2_750.0, 10.0);
+        var tiKola = dev.leeeonidys.aeronauticsplus.space.integration.ChemModIntegration
+                .evaluateDeepBoreholeDrilling(12_262.0, 18.0, 4_500.0, 880.0, 1_350.0, 2_750.0, 10.0);
+        assertTrue(steelKola.drillStringSnapsUnderSelfWeight(), "12.26 km steel pipe must snap under self-weight");
+        assertFalse(tiKola.drillStringSnapsUnderSelfWeight(), "12.26 km titanium pipe must survive tensile self-weight");
+        assertTrue(steelKola.boreholeClosesByPlasticCreep(), "Rock walls must exhibit ductile plastic creep at Kola depth");
+    }
+
+    @Test
+    void planetaryEnvironmentPhysicsEvaluatesDeepOceanBarotraumaAndGeothermalHeat() {
+        // Surface and shallow 20 m swim: nominal, zero hazard
+        var surface = PlanetaryEnvironmentPhysics.evaluate(0.0, false, false);
+        assertFalse(surface.isHazardous());
+        var shallowDive = PlanetaryEnvironmentPhysics.evaluate(20.0, true, false);
+        assertFalse(shallowDive.isHazardous());
+
+        // Deep 150 m unpressurized dive (~1.5 MPa): barotrauma hazard; pressurized craft shields crew
+        var deepDive = PlanetaryEnvironmentPhysics.evaluate(150.0, true, false);
+        assertTrue(deepDive.isHazardous());
+        assertEquals("BAROTRAUMA", deepDive.statusTag());
+        assertTrue(deepDive.barotraumaDamagePerSec() > 0.5f);
+
+        var deepSub = PlanetaryEnvironmentPhysics.evaluate(11_034.0, true, true);
+        assertFalse(deepSub.isHazardous());
+        assertEquals("SHIELDED", deepSub.statusTag());
+
+        // Moderate 500 m underground mine (~32 C): still safe
+        var mine500 = PlanetaryEnvironmentPhysics.evaluate(500.0, false, false);
+        assertFalse(mine500.isHazardous());
+
+        // Kola SG-3 (12,262 m, ~326 C): severe geothermal heat hazard without thermal protection
+        var kolaHeat = PlanetaryEnvironmentPhysics.evaluate(12_262.0, false, false);
+        assertTrue(kolaHeat.isHazardous());
+        assertEquals("GEOTHERMAL_HEAT", kolaHeat.statusTag());
+        assertTrue(kolaHeat.thermalDamagePerSec() > 5.0f);
     }
 }

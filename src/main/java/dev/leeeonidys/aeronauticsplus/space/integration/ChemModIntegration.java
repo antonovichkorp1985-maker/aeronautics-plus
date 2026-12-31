@@ -50,6 +50,16 @@ public final class ChemModIntegration {
     private static volatile Method interiorGetPressureGPa;
     private static volatile Method interiorGetDensity;
 
+    private static volatile boolean boreholeReflectionChecked = false;
+    private static volatile Method boreholeEvalMethod;
+    private static volatile Method boreholeGetTempC;
+    private static volatile Method boreholeGetLithoMPa;
+    private static volatile Method boreholeGetMudMPa;
+    private static volatile Method boreholeGetTensileMPa;
+    private static volatile Method boreholeGetSnaps;
+    private static volatile Method boreholeGetCreep;
+    private static volatile Method boreholeGetFeasible;
+
     private static final double STEFAN_BOLTZMANN = 5.670374419e-8;
     private static final double SUTTON_GRAVES_AIR = 1.7415e-4;
     private static final double SOLAR_CONSTANT_W_M2 = 1361.0;
@@ -202,6 +212,96 @@ public final class ChemModIntegration {
         public double pressureMPa() {
             return pressureGPa * 1_000.0;
         }
+    }
+
+    /**
+     * Hydrostatic fluid pressure {@code P = rho * g * h} in MPa (e.g. seawater at Mariana Trench
+     * 11,034 m with {@code rho = 1,030 kg/m³} -> {@code ~111.5 MPa}).
+     */
+    public static double hydrostaticPressureMPa(
+            double depthMeters, double fluidDensityKgPerM3, double gravityMPerS2) {
+        double h = Math.max(0.0, depthMeters);
+        double rho = Math.max(0.0, fluidDensityKgPerM3);
+        double g = Math.max(0.0, gravityMPerS2);
+        return (rho * g * h) / 1.0e6;
+    }
+
+    /**
+     * Evaluate superdeep borehole drilling physics (e.g. Kola Superdeep SG-3 at 12,262 m):
+     * drill-string self-weight tensile stress with mud buoyancy, brittle-to-ductile rock wall
+     * plastic creep above 180 °C, and mud hydrostatic balance. Delegates to Fundamental Science's
+     * {@code TectonicPlateEngine.evaluateDeepBoreholeDrilling} when installed.
+     */
+    public static DeepBoreholeSnapshot evaluateDeepBoreholeDrilling(
+            double depthMeters,
+            double geothermalGradientCPerKm,
+            double pipeDensityKgPerM3,
+            double pipeYieldStrengthMPa,
+            double mudDensityKgPerM3,
+            double rockDensityKgPerM3,
+            double surfaceTempC) {
+        double z = Math.max(0.0, depthMeters);
+        if (!boreholeReflectionChecked) {
+            boreholeReflectionChecked = true;
+            try {
+                Class<?> engine = Class.forName(TECTONIC_PLATE_ENGINE);
+                Method m = engine.getMethod(
+                        "evaluateDeepBoreholeDrilling",
+                        double.class, double.class, double.class, double.class,
+                        double.class, double.class, double.class);
+                Class<?> rc = m.getReturnType();
+                boreholeGetTempC = rc.getMethod("getBottomHoleTempC");
+                boreholeGetLithoMPa = rc.getMethod("getLithostaticPressureMPa");
+                boreholeGetMudMPa = rc.getMethod("getMudHydrostaticPressureMPa");
+                boreholeGetTensileMPa = rc.getMethod("getDrillStringTensileStressMPa");
+                boreholeGetSnaps = rc.getMethod("getDrillStringSnapsUnderSelfWeight");
+                boreholeGetCreep = rc.getMethod("getBoreholeClosesByPlasticCreep");
+                boreholeGetFeasible = rc.getMethod("getDrillingFeasible");
+                boreholeEvalMethod = m;
+            } catch (Throwable ignored) {
+                boreholeEvalMethod = null;
+            }
+        }
+        Method m = boreholeEvalMethod;
+        if (m != null) {
+            try {
+                Object res = m.invoke(null, z, geothermalGradientCPerKm, pipeDensityKgPerM3,
+                        pipeYieldStrengthMPa, mudDensityKgPerM3, rockDensityKgPerM3, surfaceTempC);
+                if (res != null) {
+                    return new DeepBoreholeSnapshot(
+                            ((Number) boreholeGetTempC.invoke(res)).doubleValue(),
+                            ((Number) boreholeGetLithoMPa.invoke(res)).doubleValue(),
+                            ((Number) boreholeGetMudMPa.invoke(res)).doubleValue(),
+                            ((Number) boreholeGetTensileMPa.invoke(res)).doubleValue(),
+                            (Boolean) boreholeGetSnaps.invoke(res),
+                            (Boolean) boreholeGetCreep.invoke(res),
+                            (Boolean) boreholeGetFeasible.invoke(res),
+                            true);
+                }
+            } catch (Throwable ignored) {
+                // Fall through to first-principles fallback
+            }
+        }
+        double tBottomC = surfaceTempC + Math.max(0.0, geothermalGradientCPerKm) * (z / 1_000.0);
+        double pLithoMPa = (Math.max(1_000.0, rockDensityKgPerM3) * 9.80665 * z) / 1.0e6;
+        double pMudMPa = (Math.max(500.0, mudDensityKgPerM3) * 9.80665 * z) / 1.0e6;
+        double effRhoPipe = Math.max(100.0, Math.max(1_000.0, pipeDensityKgPerM3) - mudDensityKgPerM3);
+        double sigmaSelfMPa = (effRhoPipe * 9.80665 * z) / 1.0e6;
+        boolean snaps = sigmaSelfMPa >= Math.max(50.0, pipeYieldStrengthMPa);
+        boolean creep = tBottomC >= 180.0 && (pLithoMPa - pMudMPa) >= 120.0;
+        return new DeepBoreholeSnapshot(
+                tBottomC, pLithoMPa, pMudMPa, sigmaSelfMPa, snaps, creep, !snaps && !creep, false);
+    }
+
+    public record DeepBoreholeSnapshot(
+            double bottomHoleTempC,
+            double lithostaticPressureMPa,
+            double mudHydrostaticPressureMPa,
+            double drillStringTensileStressMPa,
+            boolean drillStringSnapsUnderSelfWeight,
+            boolean boreholeClosesByPlasticCreep,
+            boolean drillingFeasible,
+            boolean fromChemMod) {
     }
 
     /** Returns a ChemMod-backed mass provider when ChemMod is present, otherwise the default. */

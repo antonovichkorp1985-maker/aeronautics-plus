@@ -8,6 +8,7 @@ import dev.leeeonidys.aeronauticsplus.space.cubic.CubicEarthTerrainGenerator;
 import dev.leeeonidys.aeronauticsplus.space.cubic.CubicRegionDiskCache;
 import dev.leeeonidys.aeronauticsplus.space.cubic.CubicSection;
 import dev.leeeonidys.aeronauticsplus.space.cubic.CubicWorldStorage;
+import dev.leeeonidys.aeronauticsplus.space.cubic.PlanetaryEnvironmentPhysics;
 import dev.leeeonidys.aeronauticsplus.space.cubic.SparseSectionStats;
 import dev.leeeonidys.aeronauticsplus.space.cubic.VerticalZoneManager;
 import dev.leeeonidys.aeronauticsplus.space.integration.ChemModIntegration;
@@ -37,7 +38,10 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.nio.file.Path;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Non-destructive 3D Cubic Chunks runtime & 1:1 planetary telemetry for TFC / Overworld worlds.
@@ -54,9 +58,20 @@ public final class CubicWorldRuntime {
     private static final int FLUSH_INTERVAL_TICKS = 600;
 
     private static final CubicWorldStorage STORAGE = new CubicWorldStorage();
+    private static final Map<UUID, Integer> PLAYER_ACTIVE_ZONES = new ConcurrentHashMap<>();
     private static volatile CubicRegionDiskCache diskCache;
 
     private CubicWorldRuntime() {
+    }
+
+    /** Active Floating-Origin vertical zone index for {@code player} (0 = surface Overworld). */
+    public static int activeZoneIndex(ServerPlayer player) {
+        return player == null ? 0 : PLAYER_ACTIVE_ZONES.getOrDefault(player.getUUID(), 0);
+    }
+
+    /** True 32-bit planetary Y coordinate (metres) for {@code player}. */
+    public static double truePlanetaryY(ServerPlayer player) {
+        return player.getY() + VerticalZoneManager.zoneOffsetY(activeZoneIndex(player));
     }
 
     /** Returns {@code true} if {@code level} has 1:1 planetary scale enabled. */
@@ -77,10 +92,11 @@ public final class CubicWorldRuntime {
         }
         ensureDiskCache(level);
 
+        double trueY = truePlanetaryY(player);
         if ((level.getGameTime() % 10L) == 0L) {
             long seed = level.getSeed();
             String dimId = level.dimension().location().toString();
-            CubePos focus = CubePos.fromWorldMeters(player.getX(), player.getY(), player.getZ());
+            CubePos focus = CubePos.fromWorldMeters(player.getX(), trueY, player.getZ());
             STORAGE.ensureWindowAround(focus, STREAM_HORIZ_RADIUS, STREAM_VERT_RADIUS, pos -> {
                 CubicRegionDiskCache dc = diskCache;
                 if (dc != null) {
@@ -91,6 +107,21 @@ public final class CubicWorldRuntime {
                 }
                 return CubicEarthTerrainGenerator.generateCube(seed, pos);
             });
+        }
+
+        // First-principles deep ocean hydrostatic pressure & geothermal crust heat for Survival players
+        if ((level.getGameTime() % 20L) == 0L && !player.isCreative() && !player.isSpectator()) {
+            double depthBelowSea = Math.max(0.0, level.getSeaLevel() - trueY);
+            if (depthBelowSea >= 16.0) {
+                boolean insideCraft = player.getVehicle() != null;
+                PlanetaryEnvironmentPhysics.EnvironmentHazard hazard =
+                        PlanetaryEnvironmentPhysics.evaluate(depthBelowSea, player.isUnderWater(), insideCraft);
+                if (hazard.barotraumaDamagePerSec() > 0.0f) {
+                    player.hurt(level.damageSources().drown(), hazard.barotraumaDamagePerSec());
+                } else if (hazard.thermalDamagePerSec() > 0.0f) {
+                    player.hurt(level.damageSources().onFire(), hazard.thermalDamagePerSec());
+                }
+            }
         }
 
         if ((level.getGameTime() % FLUSH_INTERVAL_TICKS) == 0L) {
@@ -155,14 +186,23 @@ public final class CubicWorldRuntime {
     @SubscribeEvent
     public static void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
+            PLAYER_ACTIVE_ZONES.put(player.getUUID(), 0);
             PacketDistributor.sendToPlayer(player, new CubicStratumSyncPayload(
                     player.serverLevel().dimension().location().toString(), 0, 0));
         }
     }
 
     @SubscribeEvent
+    public static void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() != null) {
+            PLAYER_ACTIVE_ZONES.remove(event.getEntity().getUUID());
+        }
+    }
+
+    @SubscribeEvent
     public static void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
+            PLAYER_ACTIVE_ZONES.put(player.getUUID(), 0);
             PacketDistributor.sendToPlayer(player, new CubicStratumSyncPayload(
                     player.serverLevel().dimension().location().toString(), 0, 0));
         }
@@ -196,6 +236,7 @@ public final class CubicWorldRuntime {
             dc.flushAndClear();
         }
         STORAGE.clear();
+        PLAYER_ACTIVE_ZONES.clear();
     }
 
     private static void ensureDiskCache(ServerLevel level) {
@@ -221,10 +262,12 @@ public final class CubicWorldRuntime {
                             Heightmap.Types.WORLD_SURFACE_WG, level, rs);
                     boolean fsPlates = ChemModIntegration.isTectonicPlateEnginePresent();
                     CubicRegionDiskCache dc = diskCache;
-                    int trueY = (int) Math.floor(player.getY());
+                    double trueYExact = truePlanetaryY(player);
+                    int trueY = (int) Math.floor(trueYExact);
+                    CubePos trueCube = CubePos.fromWorldMeters(player.getX(), trueYExact, player.getZ());
                     VerticalZoneManager.ZoneAddress zoneAddr = VerticalZoneManager.resolve(
                             (int) Math.floor(player.getX()), trueY, (int) Math.floor(player.getZ()));
-                    double depthBelowSea = Math.max(0.0, level.getSeaLevel() - player.getY());
+                    double depthBelowSea = Math.max(0.0, level.getSeaLevel() - trueYExact);
                     ChemModIntegration.PlanetaryInteriorSnapshot interior =
                             ChemModIntegration.samplePlanetaryInterior(depthBelowSea);
                     String msg = String.format(Locale.ROOT,
@@ -234,10 +277,10 @@ public final class CubicWorldRuntime {
                                     + "COW Sparse: air=%d solid=%d cow=%d saved~%.2f MiB\n"
                                     + "%s",
                             level.dimension().location(),
-                            player.getY(), realSurfY,
+                            trueYExact, realSurfY,
                             level.getMinBuildHeight(), level.getMaxBuildHeight(),
                             zoneAddr.zoneIndex(), zoneAddr.localY(),
-                            cube.cx(), cube.cy(), cube.cz(),
+                            trueCube.cx(), trueCube.cy(), trueCube.cz(),
                             STORAGE.loadedCubeCount(),
                             STORAGE.estimatedHeapBytes() / (1024.0 * 1024.0),
                             dc == null ? 0 : dc.loadedRegionCount(),
@@ -263,9 +306,18 @@ public final class CubicWorldRuntime {
                                             (int) Math.floor(player.getX()), targetTrueY, (int) Math.floor(player.getZ()));
                                     ChemModIntegration.PlanetaryInteriorSnapshot interior =
                                             ChemModIntegration.samplePlanetaryInterior(depthM);
+                                    double oceanHydroMPa = ChemModIntegration.hydrostaticPressureMPa(
+                                            depthM, 1_030.0, 9.80665);
+                                    ChemModIntegration.DeepBoreholeSnapshot steelDrill =
+                                            ChemModIntegration.evaluateDeepBoreholeDrilling(
+                                                    depthM, 18.0, 7_850.0, 700.0, 1_350.0, 2_750.0, 10.0);
+                                    ChemModIntegration.DeepBoreholeSnapshot tiDrill =
+                                            ChemModIntegration.evaluateDeepBoreholeDrilling(
+                                                    depthM, 18.0, 4_500.0, 880.0, 1_350.0, 2_750.0, 10.0);
                                     String msg = String.format(Locale.ROOT,
                                             "Planetary Depth %d m (trueY=%d m) | zone=%d (offset=%d, localY=%d, 12bitSafe=%s) | cube=(%d,%d,%d)\n"
-                                                    + "Interior (%s): layer=%s | T=%.1f C (%.1f K) | P=%.1f MPa | rho=%.0f kg/m3",
+                                                    + "Interior (%s): layer=%s | T=%.1f C (%.1f K) | Litho P=%.1f MPa | Ocean Hydro P=%.1f MPa | rho=%.0f kg/m3\n"
+                                                    + "Borehole: steel=%.0f MPa (snaps=%s) | titanium=%.0f MPa (snaps=%s) | plasticCreep=%s",
                                             depthM, targetTrueY,
                                             addr.zoneIndex(), addr.zoneOffsetY(), addr.localY(),
                                             VerticalZoneManager.isBlockPosLongSafe(addr.localY()),
@@ -273,8 +325,26 @@ public final class CubicWorldRuntime {
                                             interior.fromChemMod() ? "FundamentalScience" : "Standalone",
                                             interior.layerName(),
                                             interior.temperatureCelsius(), interior.temperatureK(),
-                                            interior.pressureMPa(), interior.densityKgPerM3());
+                                            interior.pressureMPa(), oceanHydroMPa, interior.densityKgPerM3(),
+                                            steelDrill.drillStringTensileStressMPa(), steelDrill.drillStringSnapsUnderSelfWeight(),
+                                            tiDrill.drillStringTensileStressMPa(), tiDrill.drillStringSnapsUnderSelfWeight(),
+                                            steelDrill.boreholeClosesByPlasticCreep());
                                     ctx.getSource().sendSuccess(() -> Component.literal(msg), false);
+                                    return 1;
+                                })))
+                .then(Commands.literal("zone")
+                        .then(Commands.argument("index", IntegerArgumentType.integer(-4, 25))
+                                .executes(ctx -> {
+                                    ServerPlayer player = ctx.getSource().getPlayerOrException();
+                                    int zoneIdx = IntegerArgumentType.getInteger(ctx, "index");
+                                    int offsetY = VerticalZoneManager.zoneOffsetY(zoneIdx);
+                                    PLAYER_ACTIVE_ZONES.put(player.getUUID(), zoneIdx);
+                                    PacketDistributor.sendToPlayer(player, new CubicStratumSyncPayload(
+                                            player.serverLevel().dimension().location().toString(),
+                                            zoneIdx, offsetY));
+                                    ctx.getSource().sendSuccess(() -> Component.literal(String.format(Locale.ROOT,
+                                            "Active vertical Floating-Origin zone set to %d (offsetY=%+d m, trueY=%.1f m)",
+                                            zoneIdx, offsetY, player.getY() + offsetY)), false);
                                     return 1;
                                 })))
                 .then(Commands.literal("tp")
@@ -298,6 +368,9 @@ public final class CubicWorldRuntime {
                             (int) Math.floor(player.getZ()),
                             Heightmap.Types.WORLD_SURFACE_WG, level, level.getChunkSource().randomState());
                     double safeY = Math.max(surfY, level.getSeaLevel()) + 15.0;
+                    PLAYER_ACTIVE_ZONES.put(player.getUUID(), 0);
+                    PacketDistributor.sendToPlayer(player, new CubicStratumSyncPayload(
+                            level.dimension().location().toString(), 0, 0));
                     player.teleportTo(level, player.getX(), safeY, player.getZ(), player.getYRot(), player.getXRot());
                     ctx.getSource().sendSuccess(() -> Component.literal(String.format(Locale.ROOT,
                             "Teleported above live surface: Y=%.1f m (surface=%d m)", safeY, surfY)), false);
