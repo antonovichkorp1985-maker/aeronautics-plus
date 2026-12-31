@@ -33,4 +33,17 @@ public final class DeepCrustChunkFillMixin {
             cir.setReturnValue(orig.thenApply(c -> DeepCrustFiller.fillBelowTfcFloor(worldGenContext.level(), c)));
         }
     }
+
+    @Inject(method = "generateCarvers", at = @At("RETURN"), cancellable = true, require = 0)
+    private static void ap$stripShallowLavaInStableCrust(
+            WorldGenContext worldGenContext,
+            ChunkStep step,
+            StaticCache2D<GenerationChunkHolder> cache,
+            ChunkAccess chunk,
+            CallbackInfoReturnable<CompletableFuture<ChunkAccess>> cir) {
+        CompletableFuture<ChunkAccess> orig = cir.getReturnValue();
+        if (orig != null) {
+            cir.setReturnValue(orig.thenApply(c -> DeepCrustFiller.stripUnrealisticShallowLava(worldGenContext.level(), c)));
+        }
+    }
 }

@@ -58,20 +58,21 @@ public final class CubicWorldRuntime {
     private static final int FLUSH_INTERVAL_TICKS = 600;
 
     private static final CubicWorldStorage STORAGE = new CubicWorldStorage();
-    private static final Map<UUID, Integer> PLAYER_ACTIVE_ZONES = new ConcurrentHashMap<>();
+    private static final Map<UUID, Integer> PLAYER_OFFSET_Y = new ConcurrentHashMap<>();
+    private static final Map<UUID, Long> PLAYER_LAST_SHIFT_TICK = new ConcurrentHashMap<>();
     private static volatile CubicRegionDiskCache diskCache;
 
     private CubicWorldRuntime() {
     }
 
-    /** Active Floating-Origin vertical zone index for {@code player} (0 = surface Overworld). */
-    public static int activeZoneIndex(ServerPlayer player) {
-        return player == null ? 0 : PLAYER_ACTIVE_ZONES.getOrDefault(player.getUUID(), 0);
+    /** Active Floating-Origin Y offset (metres) for {@code player} (0 = surface Overworld). */
+    public static int activeOffsetY(ServerPlayer player) {
+        return player == null ? 0 : PLAYER_OFFSET_Y.getOrDefault(player.getUUID(), 0);
     }
 
     /** True 32-bit planetary Y coordinate (metres) for {@code player}. */
     public static double truePlanetaryY(ServerPlayer player) {
-        return player.getY() + VerticalZoneManager.zoneOffsetY(activeZoneIndex(player));
+        return player.getY() + activeOffsetY(player);
     }
 
     /** Returns {@code true} if {@code level} has 1:1 planetary scale enabled. */
@@ -91,6 +92,27 @@ public final class CubicWorldRuntime {
             return;
         }
         ensureDiskCache(level);
+
+        // Seamless continuous deep-crust Floating-Origin transitions (down to Kola -12,262 m / Mariana -11,034 m)
+        if (level.dimension().equals(Level.OVERWORLD) && level.getMinBuildHeight() <= -1_024) {
+            long now = level.getGameTime();
+            long lastShift = PLAYER_LAST_SHIFT_TICK.getOrDefault(player.getUUID(), -100L);
+            if ((now - lastShift) >= 20L) {
+                int curOffset = activeOffsetY(player);
+                VerticalZoneManager.DeepShift shift =
+                        VerticalZoneManager.checkContinuousDeepStep(curOffset, player.getY());
+                if (shift.shifted()) {
+                    PLAYER_OFFSET_Y.put(player.getUUID(), shift.newOffsetY());
+                    PLAYER_LAST_SHIFT_TICK.put(player.getUUID(), now);
+                    int zoneIdx = VerticalZoneManager.zoneForTrueY(
+                            (int) Math.floor(shift.newLocalY() + shift.newOffsetY()));
+                    PacketDistributor.sendToPlayer(player, new CubicStratumSyncPayload(
+                            level.dimension().location().toString(), zoneIdx, shift.newOffsetY()));
+                    player.teleportTo(level, player.getX(), shift.newLocalY(), player.getZ(),
+                            player.getYRot(), player.getXRot());
+                }
+            }
+        }
 
         double trueY = truePlanetaryY(player);
         if ((level.getGameTime() % 10L) == 0L) {
@@ -186,7 +208,7 @@ public final class CubicWorldRuntime {
     @SubscribeEvent
     public static void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
-            PLAYER_ACTIVE_ZONES.put(player.getUUID(), 0);
+            PLAYER_OFFSET_Y.put(player.getUUID(), 0);
             PacketDistributor.sendToPlayer(player, new CubicStratumSyncPayload(
                     player.serverLevel().dimension().location().toString(), 0, 0));
         }
@@ -195,14 +217,16 @@ public final class CubicWorldRuntime {
     @SubscribeEvent
     public static void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() != null) {
-            PLAYER_ACTIVE_ZONES.remove(event.getEntity().getUUID());
+            PLAYER_OFFSET_Y.remove(event.getEntity().getUUID());
+            PLAYER_LAST_SHIFT_TICK.remove(event.getEntity().getUUID());
         }
     }
 
     @SubscribeEvent
     public static void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
-            PLAYER_ACTIVE_ZONES.put(player.getUUID(), 0);
+            PLAYER_OFFSET_Y.put(player.getUUID(), 0);
+            PLAYER_LAST_SHIFT_TICK.remove(player.getUUID());
             PacketDistributor.sendToPlayer(player, new CubicStratumSyncPayload(
                     player.serverLevel().dimension().location().toString(), 0, 0));
         }
@@ -236,7 +260,8 @@ public final class CubicWorldRuntime {
             dc.flushAndClear();
         }
         STORAGE.clear();
-        PLAYER_ACTIVE_ZONES.clear();
+        PLAYER_OFFSET_Y.clear();
+        PLAYER_LAST_SHIFT_TICK.clear();
     }
 
     private static void ensureDiskCache(ServerLevel level) {
@@ -338,7 +363,7 @@ public final class CubicWorldRuntime {
                                     ServerPlayer player = ctx.getSource().getPlayerOrException();
                                     int zoneIdx = IntegerArgumentType.getInteger(ctx, "index");
                                     int offsetY = VerticalZoneManager.zoneOffsetY(zoneIdx);
-                                    PLAYER_ACTIVE_ZONES.put(player.getUUID(), zoneIdx);
+                                    PLAYER_OFFSET_Y.put(player.getUUID(), offsetY);
                                     PacketDistributor.sendToPlayer(player, new CubicStratumSyncPayload(
                                             player.serverLevel().dimension().location().toString(),
                                             zoneIdx, offsetY));
@@ -368,7 +393,7 @@ public final class CubicWorldRuntime {
                             (int) Math.floor(player.getZ()),
                             Heightmap.Types.WORLD_SURFACE_WG, level, level.getChunkSource().randomState());
                     double safeY = Math.max(surfY, level.getSeaLevel()) + 15.0;
-                    PLAYER_ACTIVE_ZONES.put(player.getUUID(), 0);
+                    PLAYER_OFFSET_Y.put(player.getUUID(), 0);
                     PacketDistributor.sendToPlayer(player, new CubicStratumSyncPayload(
                             level.dimension().location().toString(), 0, 0));
                     player.teleportTo(level, player.getX(), safeY, player.getZ(), player.getYRot(), player.getXRot());
@@ -394,6 +419,19 @@ public final class CubicWorldRuntime {
                                                         com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "body"),
                                                         IntegerArgumentType.getInteger(ctx, "altKm"),
                                                         IntegerArgumentType.getInteger(ctx, "latDeg")))))))
+                .then(Commands.literal("veins").executes(ctx -> {
+                    ServerPlayer player = ctx.getSource().getPlayerOrException();
+                    var found = dev.leeeonidys.aeronauticsplus.space.cubic.DeepCrustFiller.findNearestDeepDeposits(
+                            player.serverLevel(), (int) Math.floor(player.getX()), (int) Math.floor(player.getZ()), 16, 4);
+                    if (found.isEmpty()) {
+                        ctx.getSource().sendSuccess(() -> Component.literal(
+                                "No deep Fundamental Science deposits within 16 chunks (or Fundamental Science not installed)."), false);
+                    } else {
+                        ctx.getSource().sendSuccess(() -> Component.literal(
+                                "Nearest tectonic deep-crust deposits:\n" + String.join("\n", found)), false);
+                    }
+                    return 1;
+                }))
                 .then(Commands.literal("peak").executes(ctx -> locateRealExtreme(ctx.getSource(), true)))
                 .then(Commands.literal("trench").executes(ctx -> locateRealExtreme(ctx.getSource(), false))));
     }

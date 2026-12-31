@@ -29,6 +29,15 @@ public final class VerticalZoneManager {
     /** Safe margin inside [-2048 .. +2047] before triggering a Floating Origin zone shift. */
     public static final int SAFE_SHIFT_MARGIN = 128;
 
+    /** Continuous deep-crust Floating-Origin step inside Overworld's [-1024..-64] rock column (50 sections). */
+    public static final int DEEP_STEP_METERS = 800;
+    /** Local Y threshold triggering a downward shift into deeper crust (64 m above -1024 bedrock). */
+    public static final double DEEP_LOWER_TRIGGER_Y = -960.0;
+    /** Local Y threshold triggering an upward return toward shallower crust (56 m below -64). */
+    public static final double DEEP_UPPER_RETURN_Y = -120.0;
+    /** Deepest automatic crust offset (-12,800 m -> reaches -13,760 m, past Kola SG-3 & Mariana Trench). */
+    public static final int MIN_DEEP_OFFSET_Y = -12_800;
+
     private VerticalZoneManager() {
     }
 
@@ -85,9 +94,32 @@ public final class VerticalZoneManager {
         return new ZoneShift(false, currentZone, localY);
     }
 
+    /**
+     * Evaluate continuous zero-jump Floating-Origin stepping inside Overworld's {@code [-1024..-64]}
+     * deep crust column. Preserves exact {@code trueY = localY + offsetY} to the millimetre while
+     * allowing seamless descent all the way to Mariana Trench ({@code -11,034 m}) and Kola
+     * Superdeep Borehole ({@code -12,262 m}) and smooth ascent back to the surface.
+     */
+    public static DeepShift checkContinuousDeepStep(int currentOffsetY, double localY) {
+        if (localY < DEEP_LOWER_TRIGGER_Y && currentOffsetY > MIN_DEEP_OFFSET_Y) {
+            int newOffset = Math.max(MIN_DEEP_OFFSET_Y, currentOffsetY - DEEP_STEP_METERS);
+            int delta = currentOffsetY - newOffset; // +800
+            return new DeepShift(true, newOffset, localY + delta);
+        }
+        if (currentOffsetY < 0 && localY > DEEP_UPPER_RETURN_Y) {
+            int newOffset = Math.min(0, currentOffsetY + DEEP_STEP_METERS);
+            int delta = newOffset - currentOffsetY; // +800
+            return new DeepShift(true, newOffset, localY - delta);
+        }
+        return new DeepShift(false, currentOffsetY, localY);
+    }
+
     public record ZoneAddress(int zoneIndex, int zoneOffsetY, int localY, int trueY, CubePos cubePos) {
     }
 
     public record ZoneShift(boolean shifted, int newZoneIndex, double newLocalY) {
+    }
+
+    public record DeepShift(boolean shifted, int newOffsetY, double newLocalY) {
     }
 }

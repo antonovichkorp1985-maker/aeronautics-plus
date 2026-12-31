@@ -137,6 +137,20 @@ final class CubicStrataAndDiskCacheTest {
         assertEquals(-1_950.0,
                 shiftDown.newLocalY() + VerticalZoneManager.zoneOffsetY(shiftDown.newZoneIndex()), 1e-9);
 
+        // Continuous deep-crust stepping preserves exact trueY from -961 m down past Kola (-12,262 m) and back up
+        var stepDown = VerticalZoneManager.checkContinuousDeepStep(0, -965.5);
+        assertTrue(stepDown.shifted());
+        assertEquals(-800, stepDown.newOffsetY());
+        assertEquals(-965.5, stepDown.newLocalY() + stepDown.newOffsetY(), 1e-9);
+
+        var stepUp = VerticalZoneManager.checkContinuousDeepStep(-800, -115.25);
+        assertTrue(stepUp.shifted());
+        assertEquals(0, stepUp.newOffsetY());
+        assertEquals(-915.25, stepUp.newLocalY() + stepUp.newOffsetY(), 1e-9);
+
+        // No oscillation inside hysteresis band [-960 .. -120]
+        assertFalse(VerticalZoneManager.checkContinuousDeepStep(-800, -500.0).shifted());
+
         // Planetary interior physics at Kola SG-3 (12,262 m): hot crust (~326 C, ~343 MPa)
         var kolaInterior = dev.leeeonidys.aeronauticsplus.space.integration.ChemModIntegration
                 .samplePlanetaryInterior(12_262.0);

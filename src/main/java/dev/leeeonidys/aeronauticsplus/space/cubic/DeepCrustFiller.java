@@ -113,6 +113,118 @@ public final class DeepCrustFiller {
         return chunk;
     }
 
+    /**
+     * Removes unrealistic shallow vanilla/TFC lava lakes ({@code Y = -64 .. +16}) inside stable
+     * intraplate crust where real geothermal temperature is only ~20–30 °C. Preserves magma/lava
+     * only in active volcanic/subduction zones ({@code tectonicHazardIndex >= 0.70}).
+     */
+    public static ChunkAccess stripUnrealisticShallowLava(ServerLevel level, ChunkAccess chunk) {
+        if (level == null || chunk == null || !level.dimension().equals(Level.OVERWORLD)) {
+            return chunk;
+        }
+        if (chunk.getMinBuildHeight() >= TFC_FLOOR_Y) {
+            return chunk;
+        }
+        ChunkPos cp = chunk.getPos();
+        int midX = cp.getMinBlockX() + 8;
+        int midZ = cp.getMinBlockZ() + 8;
+        ChemModIntegration.TectonicPlateSnapshot plate =
+                ChemModIntegration.sampleTectonicPlate(level.getSeed(), midX, midZ);
+        if (plate != null && plate.tectonicHazardIndex() >= 0.70) {
+            return chunk; // Active volcanic/subduction conduit: real shallow magma allowed
+        }
+
+        BlockState floorRock = chunk.getBlockState(new BlockPos(midX, TFC_FLOOR_Y, midZ));
+        BlockState fallbackRock = isValidHostRock(floorRock) ? floorRock : Blocks.DEEPSLATE.defaultBlockState();
+        BlockState caveAir = Blocks.CAVE_AIR.defaultBlockState();
+
+        int minSec = Math.max(chunk.getMinSection(), TFC_FLOOR_Y >> 4); // -4
+        int maxSec = Math.min(chunk.getMaxSection() - 1, 1);           // up to Y = +31
+        for (int secY = minSec; secY <= maxSec; secY++) {
+            LevelChunkSection section = chunk.getSection(chunk.getSectionIndexFromSectionY(secY));
+            if (section.hasOnlyAir() || !section.maybeHas(s -> s.is(Blocks.LAVA))) {
+                continue;
+            }
+            int baseY = secY << 4;
+            boolean changed = false;
+            for (int ly = 0; ly < 16; ly++) {
+                int wy = baseY + ly;
+                BlockState replacement = (wy <= TFC_FLOOR_Y + 2) ? fallbackRock : caveAir;
+                for (int lz = 0; lz < 16; lz++) {
+                    for (int lx = 0; lx < 16; lx++) {
+                        if (section.getBlockState(lx, ly, lz).is(Blocks.LAVA)) {
+                            section.setBlockState(lx, ly, lz, replacement, false);
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            if (changed) {
+                section.recalcBlockCounts();
+            }
+        }
+        return chunk;
+    }
+
+    /** Deterministic scan for the nearest tectonically placed deep crust deposits around {@code (startX, startZ)}. */
+    public static java.util.List<String> findNearestDeepDeposits(
+            ServerLevel level, int startX, int startZ, int radiusChunks, int maxResults) {
+        resolveDeepOreStates();
+        java.util.List<String> results = new java.util.ArrayList<>();
+        int minY = level.getMinBuildHeight();
+        if (minY >= TFC_FLOOR_Y) {
+            return results;
+        }
+        int baseCx = startX >> 4;
+        int baseCz = startZ >> 4;
+        long seed = level.getSeed();
+
+        for (int r = 0; r <= radiusChunks && results.size() < maxResults; r++) {
+            for (int dx = -r; dx <= r && results.size() < maxResults; dx++) {
+                for (int dz = -r; dz <= r && results.size() < maxResults; dz++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dz)) != r) {
+                        continue;
+                    }
+                    int cx = baseCx + dx;
+                    int cz = baseCz + dz;
+                    int midX = (cx << 4) + 8;
+                    int midZ = (cz << 4) + 8;
+                    long h = mix64(seed ^ (cx * 0x9E3779B97F4A7C15L) ^ (cz * 0xBF58476D1CE4E5B9L));
+                    ChemModIntegration.TectonicPlateSnapshot plate =
+                            ChemModIntegration.sampleTectonicPlate(seed, midX, midZ);
+                    boolean activeBelt = plate != null && (plate.tectonicHazardIndex() >= 0.30
+                            || plate.boundaryType().contains("CONVERGENT")
+                            || plate.boundaryType().contains("DIVERGENT"));
+                    boolean continentalBasin = plate == null || plate.continentalCrust();
+                    int rarityMask = activeBelt ? 7 : 23;
+                    if ((Math.abs(h) % (rarityMask + 1L)) != 0L) {
+                        continue;
+                    }
+                    int depthRange = Math.max(64, (TFC_FLOOR_Y - 32) - (minY + 32));
+                    int centerY = (TFC_FLOOR_Y - 40) - (int) (Math.abs(h >>> 16) % depthRange);
+                    if (centerY <= minY + 16 || centerY >= TFC_FLOOR_Y - 24) {
+                        continue;
+                    }
+                    double depthM = Math.max(0.0, level.getSeaLevel() - centerY);
+                    ChemModIntegration.PlanetaryInteriorSnapshot interior =
+                            ChemModIntegration.samplePlanetaryInterior(depthM);
+                    double localTempC = interior.temperatureCelsius() + (activeBelt ? 35.0 : 0.0);
+                    BlockState deposit = selectGeologicalDeposit(activeBelt, continentalBasin, depthM, localTempC);
+                    if (deposit == null) {
+                        continue;
+                    }
+                    String blockName = BuiltInRegistries.BLOCK.getKey(deposit.getBlock()).getPath();
+                    String setting = activeBelt ? "TECTONIC_BELT" : (continentalBasin ? "CONTINENTAL_BASIN" : "OCEANIC");
+                    results.add(String.format(java.util.Locale.ROOT,
+                            "%s @ (%d, %d, %d) [%s, T=%.1fC, P=%.1fMPa] | /tp @s %d %d %d",
+                            blockName, midX, centerY, midZ, setting, localTempC, interior.pressureMPa(),
+                            midX, centerY, midZ));
+                }
+            }
+        }
+        return results;
+    }
+
     private static boolean isValidHostRock(BlockState state) {
         return !state.isAir()
                 && !state.is(Blocks.BEDROCK)
