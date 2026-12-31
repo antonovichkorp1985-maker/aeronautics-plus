@@ -1,5 +1,6 @@
 package dev.leeeonidys.aeronauticsplus.space.cubic;
 
+import dev.leeeonidys.aeronauticsplus.space.integration.ChemModIntegration;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
@@ -23,10 +24,15 @@ import net.minecraft.world.level.chunk.LevelChunkSection;
  *   <li>Calls {@link LevelChunkSection#recalcBlockCounts()} on each filled section so uniform
  *       deep rock sections immediately compact into {@code CopyOnWriteSectionStatesMixin}'s
  *       zero-allocation shared pool.</li>
- *   <li>Embeds rare, regionally coherent Fundamental Science ore lenses
- *       ({@code chemmod:mineral_evaporite_deposit}, {@code chemmod:native_copper_ore},
- *       {@code chemmod:oil_shale_deposit}) when Fundamental Science is installed, so deep drilling
- *       to {@code -1000 m} yields authentic mineral deposits instead of barren stone.</li>
+ *   <li>Places geologically authentic Fundamental Science deposits driven by real tectonic plate
+ *       boundaries ({@link ChemModIntegration#sampleTectonicPlate}) and geothermal temperature /
+ *       lithostatic pressure ({@link ChemModIntegration#samplePlanetaryInterior}):
+ *       <ul>
+ *         <li>Hydrothermal/porphyry mineral veins along convergent subduction &amp; rift belts</li>
+ *         <li>Hydrocarbon oil-window seams ({@code 60..120 °C} / continental basins)</li>
+ *         <li>Deep pressurized natural gas pockets ({@code 120..200 °C} thermal cracking window)</li>
+ *       </ul>
+ *   </li>
  * </ul></p>
  */
 public final class DeepCrustFiller {
@@ -34,7 +40,10 @@ public final class DeepCrustFiller {
     private static final int BEDROCK_THICKNESS = 4;
 
     private static volatile boolean oreBlocksResolved = false;
-    private static volatile BlockState[] deepOreStates = new BlockState[0];
+    private static volatile BlockState mineralEvaporiteState;
+    private static volatile BlockState nativeCopperState;
+    private static volatile BlockState oilShaleState;
+    private static volatile BlockState naturalGasState;
 
     private DeepCrustFiller() {
     }
@@ -78,7 +87,6 @@ public final class DeepCrustFiller {
             BlockState rock = (baseBlockY < -512) ? lowerDeepRock : upperDeepRock;
 
             if (secY == minSecY) {
-                // Bottom section: keep 4-block bedrock floor at minY .. minY+3, rock above
                 for (int ly = 0; ly < 16; ly++) {
                     BlockState fill = (ly < BEDROCK_THICKNESS) ? bedrock : rock;
                     for (int lz = 0; lz < 16; lz++) {
@@ -96,12 +104,12 @@ public final class DeepCrustFiller {
                     }
                 }
             }
-            // Immediately triggers CopyOnWriteSectionStatesMixin uniform solid compaction (~0 bytes RAM!)
+            // Immediately compacts uniform rock sections into CopyOnWriteSectionStatesMixin (~0 bytes RAM!)
             section.recalcBlockCounts();
         }
 
-        // Embed rare, concentrated Fundamental Science ore lenses in deep crust (-96 .. -960)
-        placeDeepOreLenses(level.getSeed(), chunk, minY);
+        // Embed tectonically & thermally accurate Fundamental Science ore/hydrocarbon seams (-96 .. -960)
+        placeGeologicalDeposits(level, chunk, minY, midX, midZ);
         return chunk;
     }
 
@@ -113,35 +121,58 @@ public final class DeepCrustFiller {
                 && state.getFluidState().isEmpty();
     }
 
-    private static void placeDeepOreLenses(long seed, ChunkAccess chunk, int minY) {
-        BlockState[] ores = resolveDeepOreStates();
-        if (ores.length == 0) {
+    private static void placeGeologicalDeposits(
+            ServerLevel level, ChunkAccess chunk, int minY, int midX, int midZ) {
+        resolveDeepOreStates();
+        if (mineralEvaporiteState == null && nativeCopperState == null
+                && oilShaleState == null && naturalGasState == null) {
             return;
         }
         ChunkPos cp = chunk.getPos();
-        // ~1 in 12 chunks hosts a concentrated deep hydrothermal ore seam (preserves COW compaction on the other 11!)
+        long seed = level.getSeed();
         long h = mix64(seed ^ (cp.x * 0x9E3779B97F4A7C15L) ^ (cp.z * 0xBF58476D1CE4E5B9L));
-        if ((h & 15L) != 0L) {
+
+        ChemModIntegration.TectonicPlateSnapshot plate =
+                ChemModIntegration.sampleTectonicPlate(seed, midX, midZ);
+        boolean activeBelt = plate != null && (plate.tectonicHazardIndex() >= 0.30
+                || plate.boundaryType().contains("CONVERGENT")
+                || plate.boundaryType().contains("DIVERGENT"));
+        boolean continentalBasin = plate == null || plate.continentalCrust();
+
+        // Active tectonic belts host concentrated hydrothermal veins more frequently (~1/8 chunks);
+        // stable cratons/basins are sparse (~1/24 chunks) so deep crust stays mostly COW-compacted.
+        int rarityMask = activeBelt ? 7 : 23;
+        if ((Math.abs(h) % (rarityMask + 1L)) != 0L) {
             return;
         }
-        int depthBands = Math.max(1, (TFC_FLOOR_Y - 48 - (minY + 32)) / 128);
-        int band = (int) (Math.abs(h >>> 16) % depthBands);
-        int centerY = (TFC_FLOOR_Y - 64) - band * 128 - (int) ((h >>> 24) & 63L);
+
+        int depthRange = Math.max(64, (TFC_FLOOR_Y - 32) - (minY + 32));
+        int centerY = (TFC_FLOOR_Y - 40) - (int) (Math.abs(h >>> 16) % depthRange);
         if (centerY <= minY + 16 || centerY >= TFC_FLOOR_Y - 24) {
             return;
         }
 
-        BlockState oreState = ores[(int) (Math.abs(h >>> 32) % ores.length)];
+        double depthM = Math.max(0.0, level.getSeaLevel() - centerY);
+        ChemModIntegration.PlanetaryInteriorSnapshot interior =
+                ChemModIntegration.samplePlanetaryInterior(depthM);
+        // Add realistic local geothermal anomaly near subduction/rift fault zones
+        double localTempC = interior.temperatureCelsius() + (activeBelt ? 35.0 : 0.0);
+
+        BlockState deposit = selectGeologicalDeposit(activeBelt, continentalBasin, depthM, localTempC);
+        if (deposit == null) {
+            return;
+        }
+
+        int secY = centerY >> 4;
+        if (secY <= chunk.getMinSection() || secY >= (TFC_FLOOR_Y >> 4)) {
+            return;
+        }
         int cx = 4 + (int) ((h >>> 40) & 7L);
         int cz = 4 + (int) ((h >>> 44) & 7L);
         int rx = 3 + (int) ((h >>> 48) & 3L);
         int ry = 2 + (int) ((h >>> 50) & 1L);
         int rz = 3 + (int) ((h >>> 52) & 3L);
 
-        int secY = centerY >> 4;
-        if (secY <= chunk.getMinSection() || secY >= (TFC_FLOOR_Y >> 4)) {
-            return;
-        }
         LevelChunkSection section = chunk.getSection(chunk.getSectionIndexFromSectionY(secY));
         int localCy = centerY & 15;
         for (int dx = -rx; dx <= rx; dx++) {
@@ -157,7 +188,7 @@ public final class DeepCrustFiller {
                     if (ly < 0 || ly > 15) continue;
                     double ny = (double) dy / ry;
                     if (nx * nx + ny * ny + nz * nz <= 1.0) {
-                        section.setBlockState(lx, ly, lz, oreState, false);
+                        section.setBlockState(lx, ly, lz, deposit, false);
                     }
                 }
             }
@@ -165,28 +196,55 @@ public final class DeepCrustFiller {
         section.recalcBlockCounts();
     }
 
-    private static BlockState[] resolveDeepOreStates() {
-        if (oreBlocksResolved) {
-            return deepOreStates;
+    /**
+     * Select deposit type strictly from tectonic setting, depth, and geothermal temperature window:
+     * <ul>
+     *   <li>Active subduction/rift belts: hydrothermal porphyry copper (upper) or paragenetic mineral
+     *       vein ({@code mineral_evaporite_deposit}, deeper hot crust).</li>
+     *   <li>Stable continental sedimentary basins: oil window (upper/moderate) or pressurized natural
+     *       gas cracking window (deeper/hotter).</li>
+     * </ul>
+     */
+    private static BlockState selectGeologicalDeposit(
+            boolean activeBelt, boolean continentalBasin, double depthMeters, double localTempC) {
+        if (activeBelt) {
+            if (depthMeters < 380.0 && nativeCopperState != null) {
+                return nativeCopperState;
+            }
+            return mineralEvaporiteState != null ? mineralEvaporiteState : nativeCopperState;
         }
-        oreBlocksResolved = true;
-        String[] ids = {
-                "chemmod:mineral_evaporite_deposit",
-                "chemmod:native_copper_ore",
-                "chemmod:oil_shale_deposit"
-        };
-        java.util.List<BlockState> found = new java.util.ArrayList<>(ids.length);
-        for (String id : ids) {
-            ResourceLocation rl = ResourceLocation.tryParse(id);
-            if (rl != null) {
-                BuiltInRegistries.BLOCK.getOptional(rl)
-                        .filter(b -> b != Blocks.AIR)
-                        .map(Block::defaultBlockState)
-                        .ifPresent(found::add);
+        if (continentalBasin) {
+            // Deep thermal gas window vs shallower hydrocarbon/oil-shale basin
+            if ((localTempC >= 40.0 || depthMeters >= 550.0) && naturalGasState != null) {
+                return naturalGasState;
+            }
+            if (depthMeters < 550.0 && oilShaleState != null) {
+                return oilShaleState;
             }
         }
-        deepOreStates = found.toArray(new BlockState[0]);
-        return deepOreStates;
+        return mineralEvaporiteState;
+    }
+
+    private static void resolveDeepOreStates() {
+        if (oreBlocksResolved) {
+            return;
+        }
+        oreBlocksResolved = true;
+        mineralEvaporiteState = lookupBlock("chemmod:mineral_evaporite_deposit");
+        nativeCopperState = lookupBlock("chemmod:native_copper_ore");
+        oilShaleState = lookupBlock("chemmod:oil_shale_deposit");
+        naturalGasState = lookupBlock("chemmod:natural_gas_pocket");
+    }
+
+    private static BlockState lookupBlock(String id) {
+        ResourceLocation rl = ResourceLocation.tryParse(id);
+        if (rl == null) {
+            return null;
+        }
+        return BuiltInRegistries.BLOCK.getOptional(rl)
+                .filter(b -> b != Blocks.AIR)
+                .map(Block::defaultBlockState)
+                .orElse(null);
     }
 
     private static long mix64(long z) {

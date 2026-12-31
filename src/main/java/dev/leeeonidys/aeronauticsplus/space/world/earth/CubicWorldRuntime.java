@@ -377,29 +377,39 @@ public final class CubicWorldRuntime {
                     return 1;
                 }))
                 .then(Commands.literal("belts")
-                        .then(Commands.argument("altKm", IntegerArgumentType.integer(0, 100_000))
-                                .executes(ctx -> reportBelts(ctx.getSource(),
+                        .then(Commands.argument("altKm", IntegerArgumentType.integer(0, 500_000))
+                                .executes(ctx -> reportBelts(ctx.getSource(), "earth",
                                         IntegerArgumentType.getInteger(ctx, "altKm"), 0))
                                 .then(Commands.argument("latDeg", IntegerArgumentType.integer(-90, 90))
-                                        .executes(ctx -> reportBelts(ctx.getSource(),
+                                        .executes(ctx -> reportBelts(ctx.getSource(), "earth",
                                                 IntegerArgumentType.getInteger(ctx, "altKm"),
-                                                IntegerArgumentType.getInteger(ctx, "latDeg"))))))
+                                                IntegerArgumentType.getInteger(ctx, "latDeg")))))
+                        .then(Commands.argument("body", com.mojang.brigadier.arguments.StringArgumentType.word())
+                                .then(Commands.argument("altKm", IntegerArgumentType.integer(0, 500_000))
+                                        .executes(ctx -> reportBelts(ctx.getSource(),
+                                                com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "body"),
+                                                IntegerArgumentType.getInteger(ctx, "altKm"), 0))
+                                        .then(Commands.argument("latDeg", IntegerArgumentType.integer(-90, 90))
+                                                .executes(ctx -> reportBelts(ctx.getSource(),
+                                                        com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "body"),
+                                                        IntegerArgumentType.getInteger(ctx, "altKm"),
+                                                        IntegerArgumentType.getInteger(ctx, "latDeg")))))))
                 .then(Commands.literal("peak").executes(ctx -> locateRealExtreme(ctx.getSource(), true)))
                 .then(Commands.literal("trench").executes(ctx -> locateRealExtreme(ctx.getSource(), false))));
     }
 
-    private static int reportBelts(CommandSourceStack source, int altKm, int latDeg) {
+    private static int reportBelts(CommandSourceStack source, String bodyId, int altKm, int latDeg) {
+        var spec = dev.leeeonidys.aeronauticsplus.space.radiation.VanAllenRadiationBelts.MagnetosphereSpec.forBody(bodyId);
         var sample = dev.leeeonidys.aeronauticsplus.space.radiation.VanAllenRadiationBelts.sample(
-                dev.leeeonidys.aeronauticsplus.space.radiation.VanAllenRadiationBelts.MagnetosphereSpec.EARTH,
-                altKm * 1_000.0, latDeg);
+                spec, altKm * 1_000.0, latDeg);
         String msg = String.format(Locale.ROOT,
-                "Van Allen Belts @ alt=%d km, lat=%d deg | zone=%s | L=%.2f\n"
-                        + "Dose: total=%.1f uSv/h (innerP=%.1f, outerE=%.1f, GCR=%.1f)\n"
-                        + "Geiger tube: true=%.0f cps -> measured=%.1f cps (saturated=%s)",
-                altKm, latDeg, sample.zoneName(), sample.lShell(),
+                "Radiation Belt [%s] @ alt=%d km, lat=%d deg | zone=%s | L=%.2f | g=%.2f m/s2 | v_esc=%.0f m/s\n"
+                        + "Dose: total=%.1f uSv/h (innerP=%.1f, outerE=%.1f, GCR=%.1f) | Geiger=%.1f cps (sat=%s)",
+                sample.bodyId(), altKm, latDeg, sample.zoneName(), sample.lShell(),
+                sample.gravityMPerS2(), sample.escapeVelocityMPerS(),
                 sample.totalDoseUsvPerHour(), sample.innerProtonDoseUsvPerHour(),
                 sample.outerElectronDoseUsvPerHour(), sample.gcrDoseUsvPerHour(),
-                sample.trueCountsPerSec(), sample.geigerMeasuredCountsPerSec(), sample.geigerSaturated());
+                sample.geigerMeasuredCountsPerSec(), sample.geigerSaturated());
         source.sendSuccess(() -> Component.literal(msg), false);
         return 1;
     }
