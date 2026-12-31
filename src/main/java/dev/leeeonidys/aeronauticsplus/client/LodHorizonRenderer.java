@@ -594,7 +594,8 @@ public final class LodHorizonRenderer {
 
                 AsyncRegionMesh built = buildRegionMeshOffThread(
                         task.key(), regionPatches, LodHorizonClientRuntime.patches(), snapX, snapZ, baseLod,
-                        bodyId, fogCol, hazeStart, hazeRange);
+                        bodyId, fogCol, hazeStart, hazeRange,
+                        LodAltitudeProfile.activeMaxHorizonMeters(camAltitudeMeters, 0.0));
                 MESH_QUEUE.completeInFlight(task, built, estimateBuiltMeshBytes(built));
             } catch (Throwable t) {
                 MESH_QUEUE.failInFlight(task, false);
@@ -612,7 +613,8 @@ public final class LodHorizonRenderer {
             String bodyId,
             float[] fogCol,
             double hazeStart,
-            double hazeRange) {
+            double hazeRange,
+            double activeMaxHorizonMeters) {
         int lod = regionKey.lodLevel();
         double innerHalf = ServerWorldLodGenerator.squareInnerHalfExtentMeters(lod, baseLod);
         double outerHalf = ServerWorldLodGenerator.squareOuterHalfExtentMeters(lod);
@@ -689,7 +691,8 @@ public final class LodHorizonRenderer {
                     float baseB = Math.min(1.0f, ((packed & 0xFF) / 255.0f) * sunShade);
 
                     double horizDist = Math.hypot(cx - snapX, cz - snapZ);
-                    double outerHorizonForHaze = Math.max(LodAltitudeProfile.CURRENT_MAX_HORIZON_METERS, outerHalf);
+                    // Dissolve ONLY the outermost active horizon edge into fog (never internal L8/L9 tier seams!)
+                    double outerHorizonForHaze = Math.max(activeMaxHorizonMeters, outerHalf);
                     float haze = LodAltitudeProfile.computeHorizonHaze(
                             horizDist, boxDist, hazeStart, hazeRange, outerHorizonForHaze);
                     float r = baseR * (1.0f - haze) + fogCol[0] * haze;
