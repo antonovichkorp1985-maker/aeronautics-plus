@@ -249,11 +249,13 @@ public final class ServerWorldLodGenerator {
             int baseLod) {
         double snapX = snapCoordinate(pos.x());
         double snapZ = snapCoordinate(pos.z());
-        double speed = vel.magnitude();
+        // Use HORIZONTAL speed & forward magnitude for the horizontal flight cone so vertical freefall
+        // or rocket ascent never divides by vertical forwardMag and culls the 360-degree horizon!
+        double horizSpeed = Math.hypot(vel.x(), vel.z());
         Vector3d predicted = CORRIDOR.predictPosition(pos, vel, accel, 4.0);
         Vector3d forward = predicted.subtract(pos);
-        double forwardMag = forward.magnitude();
-        double halfCone = CORRIDOR.reachableConeHalfAngleRadians(speed);
+        double horizForwardMag = Math.hypot(forward.x(), forward.z());
+        double halfCone = CORRIDOR.reachableConeHalfAngleRadians(horizSpeed);
 
         List<PatchCandidate> result = new ArrayList<>();
         double altEst = Math.max(0.0, pos.y() - 63.0);
@@ -262,10 +264,10 @@ public final class ServerWorldLodGenerator {
                 continue;
             }
             // Only stream ultra-long-range L9 (90 km) and L10 (180 km) at altitude / high speed (0 cost on ground!)
-            if (lod == 9 && altEst < 350.0 && speed < 60.0) {
+            if (lod == 9 && altEst < 350.0 && horizSpeed < 60.0) {
                 continue;
             }
-            if (lod >= 10 && altEst < 1_200.0 && speed < 150.0) {
+            if (lod >= 10 && altEst < 1_200.0 && horizSpeed < 150.0) {
                 continue;
             }
             int cellSize = 1 << lod;
@@ -292,9 +294,9 @@ public final class ServerWorldLodGenerator {
                     double euclid = Math.hypot(cx - pos.x(), cz - pos.z());
                     // Prioritize active fallback tier directly beneath the player first so ground fills immediately
                     double priority = (lod == activeFallbackLod && euclid < outerHalf) ? (euclid * 0.25) : euclid;
-                    if (speed > 35.0 && forwardMag > 1.0 && euclid > 512.0) {
+                    if (horizSpeed > 35.0 && horizForwardMag > 1.0 && euclid > 512.0) {
                         double cosA = ((cx - pos.x()) * forward.x() + (cz - pos.z()) * forward.z())
-                                / (euclid * forwardMag);
+                                / (euclid * horizForwardMag);
                         if (cosA < Math.cos(Math.min(Math.PI, halfCone + 0.35))) {
                             continue;
                         }

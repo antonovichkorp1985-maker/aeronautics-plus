@@ -105,7 +105,8 @@ public final class CubicWorldRuntime {
             } else {
                 long now = level.getGameTime();
                 long lastShift = PLAYER_LAST_SHIFT_TICK.getOrDefault(player.getUUID(), -100L);
-                if ((now - lastShift) >= 20L) {
+                boolean emergencyVoidRescue = player.getY() < level.getMinBuildHeight();
+                if (emergencyVoidRescue || (now - lastShift) >= 20L) {
                     VerticalZoneManager.DeepShift shift =
                             VerticalZoneManager.checkContinuousDeepStep(curOffset, player.getY());
                     if (shift.shifted()) {

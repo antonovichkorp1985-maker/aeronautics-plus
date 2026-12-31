@@ -151,6 +151,13 @@ final class CubicStrataAndDiskCacheTest {
         // No oscillation inside hysteresis band [-960 .. -120]
         assertFalse(VerticalZoneManager.checkContinuousDeepStep(-800, -500.0).shifted());
 
+        // Instant /tp @s ~ -9000 ~ resolves in ONE tick above -1024 bedrock so vanilla void never kills the player!
+        var tp9000 = VerticalZoneManager.checkContinuousDeepStep(0, -9_000.0);
+        assertTrue(tp9000.shifted());
+        assertTrue(tp9000.newLocalY() >= -960.0 && tp9000.newLocalY() <= -160.0,
+                "Expected safe localY in [-960..-160], got " + tp9000.newLocalY());
+        assertEquals(-9_000.0, tp9000.newLocalY() + tp9000.newOffsetY(), 1e-9);
+
         // Planetary interior physics at Kola SG-3 (12,262 m): hot crust (~326 C, ~343 MPa)
         var kolaInterior = dev.leeeonidys.aeronauticsplus.space.integration.ChemModIntegration
                 .samplePlanetaryInterior(12_262.0);

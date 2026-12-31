@@ -102,13 +102,16 @@ public final class VerticalZoneManager {
      */
     public static DeepShift checkContinuousDeepStep(int currentOffsetY, double localY) {
         if (localY < DEEP_LOWER_TRIGGER_Y && currentOffsetY > MIN_DEEP_OFFSET_Y) {
-            int newOffset = Math.max(MIN_DEEP_OFFSET_Y, currentOffsetY - DEEP_STEP_METERS);
-            int delta = currentOffsetY - newOffset; // +800
+            // Support multi-step rescue in a single tick when a player runs /tp @s ~ -9000 ~ so
+            // localY lands immediately inside [-960 .. -160] above Minecraft's -1088 void kill plane!
+            int steps = Math.max(1, (int) Math.ceil((DEEP_LOWER_TRIGGER_Y - localY) / DEEP_STEP_METERS));
+            int newOffset = Math.max(MIN_DEEP_OFFSET_Y, currentOffsetY - steps * DEEP_STEP_METERS);
+            int delta = currentOffsetY - newOffset;
             return new DeepShift(true, newOffset, localY + delta);
         }
         if (currentOffsetY < 0 && localY > DEEP_UPPER_RETURN_Y) {
             int newOffset = Math.min(0, currentOffsetY + DEEP_STEP_METERS);
-            int delta = newOffset - currentOffsetY; // +800
+            int delta = newOffset - currentOffsetY;
             return new DeepShift(true, newOffset, localY - delta);
         }
         return new DeepShift(false, currentOffsetY, localY);
